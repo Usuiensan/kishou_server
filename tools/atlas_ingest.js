@@ -36,7 +36,7 @@ function validateIntensityBulletin(bulletin) {
   if (!bulletin || typeof bulletin !== 'object' || typeof bulletin.eventId !== 'string' ||
       !bulletin.eventId.trim() || Buffer.byteLength(bulletin.eventId, 'utf8') > 255 ||
       !['発表', '更新', '続報', '最終報', '取消'].includes(bulletin.infoType) ||
-      !['震度速報', '震源・震度情報'].includes(bulletin.infoKind)) throw new TypeError('invalid test intensity bulletin');
+      !['震度速報', '震源・震度情報', '長周期地震動に関する観測情報'].includes(bulletin.infoKind)) throw new TypeError('invalid test intensity bulletin');
   const intensity = bulletin.intensity;
   const validScale = (value) => value == null || value === '' || INTENSITY_SCALES.has(String(value));
   if (!intensity || typeof intensity !== 'object' || !Array.isArray(intensity.prefs) || intensity.prefs.length > 47) throw new TypeError('invalid test intensity data');

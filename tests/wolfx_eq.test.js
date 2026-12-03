@@ -8,6 +8,10 @@ const { createAtlasSnapshot } = require('../lib/atlasData');
 
 const detail = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'wolfx_detail_20261120214603.json'), 'utf8'));
 const event = detail.events[0];
+const detail62 = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'wolfx_vxse62_20201121023300.json'), 'utf8'));
+const event62 = detail62.events[0];
+const xml62 = fs.readFileSync(path.join(__dirname, 'fixtures', 'jma_vxse62_20201121023300.xml'), 'utf8');
+const { parseEarthquake } = require('../lib/parsers/earthquake');
 const event51 = { ...event, reports: event.reports.filter((r) => r.product !== 'VXSE53') };
 const event51Only = { ...event, reports: event.reports.filter((r) => r.product === 'VXSE51') };
 const xml = fs.readFileSync(path.join(__dirname, 'fixtures', 'jma_vxse51_20261120214603.xml'), 'utf8');
@@ -114,6 +118,58 @@ test('JMAとWolfxの震源・震度に関する情報は意味内容が一致す
   assert.equal(jma.layers.intensity[0].event.title, '震源・震度に関する情報');
   assert.equal(wolfx.layers.intensity[0].event.title, '震源・震度に関する情報');
   assert.equal(semantic(jma), semantic(wolfx));
+});
+
+test('Wolfx VXSE62単独を長周期地震動に関する観測情報へ変換する', () => {
+  const canonical = parseEarthquake(xml62);
+  const bulletin = mapWolfxEqEvent(event62);
+  assert.equal(bulletin.infoKind, '長周期地震動に関する観測情報');
+  assert.equal(bulletin.title, '長周期地震動に関する観測情報');
+  assert.equal(bulletin.reportDateTime, '2020-11-21T02:33:10+09:00');
+  assert.equal(bulletin.serial, 1);
+  assert.equal(bulletin.intensity.maxInt, canonical.intensity.maxInt);
+  assert.deepEqual(bulletin.lgIntensity, canonical.lgIntensity);
+  assert.equal(bulletin.earthquake.hypocenter.name, '岩手県沖');
+  assert.equal(bulletin.earthquake.hypocenter.coordinate, '+39.6+142.7-30000/');
+  const result = ingestWolfxEq(createAtlasSnapshot(), event62, Date.parse('2020-11-21T02:40:00+09:00'));
+  assert.equal(result.rejected, undefined);
+  assert.equal(result.state.layers.intensity.length, 1);
+  const payload = result.state.layers.intensity[0].payload;
+  assert.ok(payload.longPeriodFrames.length >= 3);
+  assert.equal(payload.render.maxLgInt, 3);
+});
+
+test('JMAとWolfxのVXSE62は長周期フレームが一致し1件へ収束する', () => {
+  const now = Date.parse('2020-11-21T02:40:00+09:00');
+  const jma = ingestXml(createAtlasSnapshot(), xml62, now).state;
+  const wolfx = ingestWolfxEq(createAtlasSnapshot(), event62, now).state;
+  assert.equal(jma.layers.intensity.length, 1);
+  assert.equal(wolfx.layers.intensity.length, 1);
+  assert.deepEqual(wolfx.layers.intensity[0].payload.longPeriodFrames, jma.layers.intensity[0].payload.longPeriodFrames);
+  assert.equal(ingestXml(wolfx, xml62, now).state.layers.intensity.length, 1);
+  assert.equal(ingestWolfxEq(jma, event62, now).state.layers.intensity.length, 1);
+});
+
+test('VXSE62の長周期は震度報の本体を置き換えず付加される', () => {
+  const report62 = { id: 'r62x', product: 'VXSE62', status: 'issued', time: '2026-11-20T12:55:00.000Z',
+    originTime: '2026-11-20T12:46:00.000Z',
+    observation: { maxIntensity: 4, maxLongPeriod: 2,
+      prefs: [{ code: 43, name: '熊本県', int: 4 }],
+      areas: [{ pref: 0, code: 743, name: '熊本県天草・芦北', int: 4, lg: 2, stations: [{ code: 1, name: '天草市本渡', lg: 2 }] }],
+      cities: [{ area: 0, code: 43206, name: '天草市', lg: 2, stations: [] }] } };
+  const with62 = { ...event, reports: [...event.reports, report62] };
+  const bulletin = mapWolfxEqEvent(with62);
+  assert.equal(bulletin.infoKind, '震源・震度情報');
+  assert.equal(bulletin.reportDateTime, '2026-11-20T21:49:00+09:00');
+  assert.deepEqual(bulletin.lgIntensity, { maxLgInt: 2, groups: { 2: ['熊本県天草・芦北'] },
+    cityGroups: { 2: ['天草市'] }, stationGroups: { 2: ['天草市本渡'] } });
+  const state = ingestWolfxEq(createAtlasSnapshot(), with62, Date.parse('2026-11-20T21:56:00+09:00')).state;
+  assert.ok(state.layers.intensity[0].payload.longPeriodFrames.length >= 3);
+  // lg の実データが無い62は付加も単独表示もしない
+  const empty62 = { ...event62, reports: [{ ...event62.reports[0],
+    observation: { ...event62.reports[0].observation,
+      areas: event62.reports[0].observation.areas.map((a) => ({ ...a, lg: undefined, stations: [] })), cities: [] } }] };
+  assert.equal(mapWolfxEqEvent(empty62), null);
 });
 
 test('Wolfx VXSE51→VXSE53→JMA VXSE53の順でも1件へ収束する', () => {
