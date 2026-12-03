@@ -43,7 +43,7 @@ test('JMAとWolfxの震度速報は意味内容が一致し、後着の同一報
 
 test('Wolfx VXSE53を震源要素つきの震源・震度に関する情報へ変換する', () => {
   const bulletin = mapWolfxEqEvent(event);
-  assert.equal(bulletin.infoKind, '震源・震度に関する情報');
+  assert.equal(bulletin.infoKind, '震源・震度情報');
   assert.equal(bulletin.title, '震源・震度に関する情報');
   assert.equal(bulletin.reportDateTime, '2026-11-20T21:49:00+09:00');
   assert.equal(bulletin.targetDateTime, '2026-11-20T21:46:00+09:00');
