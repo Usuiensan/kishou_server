@@ -12,6 +12,8 @@ const P2P_URL = 'wss://api.p2pquake.net/v2/ws';
 const WOLFX_URL = 'wss://ws-api.wolfx.jp/all_eew';
 const WOLFX_EQLIST_URL = 'wss://ws-api.wolfx.jp/jma_eqlist';
 const WOLFX_DETAIL_URL = 'https://api.wolfx.jp/jma_earthquake_detail.json';
+const WOLFX_TSUNAMI_URL = 'https://api.wolfx.jp/jma_tsunami.json';
+const WOLFX_TSUNAMI_WS_URL = 'wss://ws-api.wolfx.jp/jma_tsunami';
 const WOLFX_EQ_MAX_AGE_MS = 600_000;
 const WOLFX_EQ_TRANSFER_LIMIT = 500;
 const PROJECTBS_URL = 'wss://telegram-cf.projectbs.cn/jmaeewws/';
@@ -27,6 +29,16 @@ function feedEntries(xml) {
     url: entry.link?.href || entry.link || '',
     updated: entry.updated || '',
   })).filter(({ url, updated }) => TARGET.test(url) && (!updated || Date.now() - Date.parse(updated) < RETAIN_MS));
+}
+
+// Wolfx 津波スナップショットの変更検知署名。スナップショット自身の md5 を
+// 最優先し、無い場合は状態・報 ID・観測報の ID と時刻から作る。
+function wolfxTsunamiSignature(snapshot) {
+  if (!snapshot || typeof snapshot !== 'object') return '';
+  if (typeof snapshot.md5 === 'string' && snapshot.md5) return snapshot.md5;
+  return JSON.stringify([snapshot.status || '', snapshot.report?.id || '',
+    ...(Array.isArray(snapshot.observations) ? snapshot.observations : [])
+      .map((entry) => `${entry?.id || ''}:${entry?.time || ''}`)]);
 }
 
 function wolfxEqlistSignatures(listJson) {
@@ -282,9 +294,55 @@ function start({ ingestUrl = 'http://127.0.0.1:8765', logger = console,
     return { stop() { session.stop(); try { handle?.close(); } catch { /* 終了済み */ } } };
   };
 
+  // Wolfx 津波: WS の通知で REST スナップショットを取り直し、署名 (md5) が
+  // 変わったときだけ ingest へ送る。WS の取りこぼしに備えて60秒間隔でも
+  // 取り直す (署名が同じなら送信しないため、平時の負荷は取得だけ)。
+  // ヘルス報告は eqlist と同様にログのみ (source-health の対象は地震系の源)。
+  let wolfxTsunamiSignatureSeen = '';
+  let wolfxTsunamiInFlight = false;
+  let wolfxTsunamiPending = false;
+  const refreshWolfxTsunami = async () => {
+    if (wolfxTsunamiInFlight) { wolfxTsunamiPending = true; return; }
+    wolfxTsunamiInFlight = true;
+    try {
+      const response = await fetchImpl(env.WOLFX_TSUNAMI_URL || WOLFX_TSUNAMI_URL, { signal: AbortSignal.timeout(10_000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const snapshot = typeof response.json === 'function' ? await response.json() : JSON.parse(await response.text());
+      const signature = wolfxTsunamiSignature(snapshot);
+      if (!signature || signature === wolfxTsunamiSignatureSeen) return;
+      await postJson('/wolfx-tsunami', snapshot);
+      wolfxTsunamiSignatureSeen = signature;
+    } catch (error) { logger.error(`wolfx-tsunami refresh failed: ${error.message}`); }
+    finally {
+      wolfxTsunamiInFlight = false;
+      if (wolfxTsunamiPending) { wolfxTsunamiPending = false; void refreshWolfxTsunami(); }
+    }
+  };
+  const openWolfxTsunami = () => {
+    let handle = null;
+    const session = connectBackoff('wolfx-tsunami', (api) => {
+      let socket;
+      try { socket = new WebSocketImpl(env.WOLFX_TSUNAMI_WS_URL || WOLFX_TSUNAMI_WS_URL); }
+      catch (error) { logger.error(`wolfx-tsunami WebSocket error: ${error.message}`); api.retry(); return; }
+      socket.on('open', () => {
+        api.success();
+        logger.log('wolfx-tsunami WebSocket connected');
+        try { socket.send('query_jmatsunami'); } catch { /* 再接続側で回復する */ }
+        void refreshWolfxTsunami();
+      });
+      socket.on('message', () => { void refreshWolfxTsunami(); });
+      socket.on('close', () => { logger.log('wolfx-tsunami WebSocket disconnected'); api.retry(); });
+      socket.on('error', (error) => logger.error(`wolfx-tsunami WebSocket error: ${error.message}`));
+      handle = socket;
+    });
+    return { stop() { session.stop(); try { handle?.close(); } catch { /* 終了済み */ } } };
+  };
+
   // Wolfx: 登録・認証不要。接続直後に最新 EEW を問い合わせ、心拍には ping で応答する。
   openSocket('wolfx', env.WOLFX_EEW_URL || WOLFX_URL, { onOpen: (socket) => socket.send('query_jmaeew') });
   const wolfxEqlist = openWolfxEqlist();
+  const wolfxTsunami = openWolfxTsunami();
+  const wolfxTsunamiTimer = setInterval(() => void refreshWolfxTsunami(), 60_000);
   // ProjectBS: 登録・認証不要。心拍のたびに最新 JSON を問い合わせる（Zero Quake と同じ運用）。
   openSocket('projectbs', env.PROJECTBS_EEW_URL || PROJECTBS_URL, { onOpen: (socket) => socket.send('queryjson') });
 
@@ -381,6 +439,8 @@ function start({ ingestUrl = 'http://127.0.0.1:8765', logger = console,
     axisSession?.stopSocket?.();
     for (const entry of extraSockets) entry.stop();
     wolfxEqlist.stop();
+    wolfxTsunami.stop();
+    clearInterval(wolfxTsunamiTimer);
     ws?.close();
   } };
 }
@@ -391,4 +451,4 @@ if (require.main === module) {
 }
 
 module.exports = { feedEntries, pollJma, start, jwtExpiryMs, axisRefreshDue, wolfxEqlistSignatures,
-  WOLFX_EQLIST_URL, WOLFX_DETAIL_URL, WOLFX_EQ_MAX_AGE_MS };
+  wolfxTsunamiSignature, WOLFX_EQLIST_URL, WOLFX_DETAIL_URL, WOLFX_TSUNAMI_URL, WOLFX_EQ_MAX_AGE_MS };

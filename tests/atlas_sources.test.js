@@ -119,3 +119,32 @@ test('eqlistの変化で詳細を取得し、同一reportは再送せず失敗�
   } finally { service.stop(); }
 });
 
+test('津波WSの通知でスナップショットを取得し、md5が変わったときだけ再送する', async () => {
+  FakeWebSocket.instances = [];
+  const calls = [];
+  let snapshot = { status: 'active', trusted: true, md5: 'm1', report: { id: 'r1' }, areas: [], observations: [] };
+  const fetchImpl = async (url, options = {}) => {
+    calls.push([String(url), options]);
+    if (String(url).includes('jma_tsunami.json')) return { ok: true, json: async () => snapshot };
+    if (String(url).endsWith('/wolfx-tsunami')) return { ok: true };
+    return { ok: true, text: async () => '<feed></feed>' };
+  };
+  const service = start({ ingestUrl: 'http://atlas', fetchImpl, WebSocketImpl: FakeWebSocket,
+    logger: { log() {}, error() {} }, env: {} });
+  try {
+    const socket = FakeWebSocket.instances.find((item) => item.url.includes('jma_tsunami'));
+    assert.ok(socket);
+    const posts = () => calls.filter(([url]) => url.endsWith('/wolfx-tsunami')).length;
+    socket.emit('open');
+    await tick(); await tick();
+    assert.equal(posts(), 1);
+    socket.emit('message', '{}');
+    await tick(); await tick();
+    assert.equal(posts(), 1);
+    snapshot = { ...snapshot, md5: 'm2' };
+    socket.emit('message', '{}');
+    await tick(); await tick();
+    assert.equal(posts(), 2);
+  } finally { service.stop(); }
+});
+
