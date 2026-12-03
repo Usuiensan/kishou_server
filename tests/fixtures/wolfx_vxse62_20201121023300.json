@@ -1,0 +1,201 @@
+{
+ "events": [
+  {
+   "eventId": "20201121023300",
+   "status": "reported",
+   "hypocenters": [
+    {
+     "name": "岩手県沖",
+     "code": 286,
+     "latitude": 39.6,
+     "longitude": 142.7,
+     "depth": 30,
+     "description": "北緯３９．６度　東経１４２．７度　深さ　３０ｋｍ"
+    }
+   ],
+   "reports": [
+    {
+     "id": "wolfx-vxse62-fixture",
+     "product": "VXSE62",
+     "status": "issued",
+     "time": "2020-11-20T17:33:10.000Z",
+     "issuedAt": "2020-11-20T17:33:10.000Z",
+     "originTime": "2020-11-20T17:23:00.000Z",
+     "arrivalTime": "2020-11-20T17:23:10.000Z",
+     "targetTime": "2020-11-20T17:23:00.000Z",
+     "hypocenter": 0,
+     "magnitude": 6.3,
+     "magnitudeType": "Mj",
+     "serial": 1,
+     "title": "長周期地震動に関する観測情報",
+     "comments": {
+      "forecast": ""
+     },
+     "observation": {
+      "maxIntensity": "5-",
+      "maxLongPeriod": 3,
+      "prefs": [
+       {
+        "code": 4,
+        "name": "宮城県",
+        "int": 4
+       },
+       {
+        "code": 2,
+        "name": "青森県",
+        "int": 4
+       },
+       {
+        "code": 3,
+        "name": "岩手県",
+        "int": "5-"
+       }
+      ],
+      "areas": [
+       {
+        "pref": 0,
+        "code": 220,
+        "name": "宮城県北部",
+        "int": 4,
+        "lg": "3",
+        "stations": [
+         {
+          "code": 90000,
+          "name": "登米市中田町",
+          "lg": "3"
+         }
+        ]
+       },
+       {
+        "pref": 1,
+        "code": 200,
+        "name": "青森県津軽北部",
+        "int": 3,
+        "lg": "1",
+        "stations": [
+         {
+          "code": 90000,
+          "name": "大崎市古川大崎",
+          "lg": "1"
+         },
+         {
+          "code": 90001,
+          "name": "涌谷町新町裏",
+          "lg": "1"
+         },
+         {
+          "code": 90002,
+          "name": "青森市花園",
+          "lg": "1"
+         },
+         {
+          "code": 90003,
+          "name": "五所川原市栄町",
+          "lg": "1"
+         },
+         {
+          "code": 90004,
+          "name": "五戸町古舘",
+          "lg": "1"
+         },
+         {
+          "code": 90005,
+          "name": "雫石町西根上駒木野",
+          "lg": "1"
+         },
+         {
+          "code": 90006,
+          "name": "奥州市水沢大鐘町",
+          "lg": "1"
+         }
+        ]
+       },
+       {
+        "pref": 1,
+        "code": 202,
+        "name": "青森県三八上北",
+        "int": 4,
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "pref": 2,
+        "code": 212,
+        "name": "岩手県内陸北部",
+        "int": "5-",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "pref": 2,
+        "code": 213,
+        "name": "岩手県内陸南部",
+        "int": 3,
+        "lg": "1",
+        "stations": []
+       }
+      ],
+      "cities": [
+       {
+        "area": 1,
+        "code": null,
+        "name": "大崎市",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 1,
+        "code": null,
+        "name": "涌谷町",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 1,
+        "code": null,
+        "name": "青森市",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 1,
+        "code": null,
+        "name": "五所川原市",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 1,
+        "code": null,
+        "name": "五戸町",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 1,
+        "code": null,
+        "name": "雫石町",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 1,
+        "code": null,
+        "name": "奥州市",
+        "lg": "1",
+        "stations": []
+       },
+       {
+        "area": 0,
+        "code": null,
+        "name": "登米市",
+        "lg": "3",
+        "stations": []
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}

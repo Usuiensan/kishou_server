@@ -18,7 +18,8 @@ const WOLFX_EQ_MAX_AGE_MS = 600_000;
 const WOLFX_EQ_TRANSFER_LIMIT = 500;
 // 詳細 JSON から ingest へ転送する電文種別。VXSE52 は単独では表示できないが、
 // マッパーが VXSE51 と合成して震源を先行付与するため転送対象に含める。
-const WOLFX_EQ_PRODUCTS = new Set(['VXSE51', 'VXSE52', 'VXSE53']);
+// VXSE62 は長周期地震動の付加 (または単独表示) のため含める。
+const WOLFX_EQ_PRODUCTS = new Set(['VXSE51', 'VXSE52', 'VXSE53', 'VXSE62']);
 const PROJECTBS_URL = 'wss://telegram-cf.projectbs.cn/jmaeewws/';
 const AXIS_SERVER_LIST_URL = 'https://axis.prioris.jp/api/server/list/';
 const AXIS_REFRESH_URL = 'https://axis.prioris.jp/api/token/refresh/';
