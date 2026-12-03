@@ -8,6 +8,7 @@ const { parseTsunami } = require('../lib/parsers/tsunami');
 const { mapP2PQuakeToEEW } = require('../lib/parsers/p2pquake');
 const { mapEewJson } = require('../lib/parsers/eewJson');
 const { mapWolfxEqEvent } = require('../lib/parsers/wolfxEq');
+const { mapWolfxTsunami } = require('../lib/parsers/wolfxTsunami');
 
 const SOURCE_NAMES = ['jma', 'p2p', 'axis', 'wolfx', 'projectbs'];
 const { createAtlasData, createAtlasSnapshot, applyAtlasBulletin, pruneAtlasSnapshot } = require('../lib/atlasData');
@@ -133,6 +134,28 @@ function ingestWolfxEq(snapshot, input, now = Date.now()) {
     .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])));
   const changed = semantic(next) !== semantic(snapshot);
   return { state: next, changed };
+}
+
+function ingestWolfxTsunami(snapshot, input, now = Date.now()) {
+  let bulletins;
+  try { bulletins = mapWolfxTsunami(input, now); }
+  catch (error) { return { state: snapshot, changed: false, rejected: error.message }; }
+  if (!bulletins.length) return { state: snapshot, changed: false, filtered: true };
+  // 鮮度はマッパー側の trusted / validUntil / status で担保する。警報の
+  // 継続時間に上限は無いため、ここで年齢では落とさない。
+  let state = snapshot;
+  let applied = 0;
+  const warnings = [];
+  for (const bulletin of bulletins) {
+    try {
+      state = applyAtlasBulletin(state, createAtlasData('tsunami', bulletin), now);
+      applied++;
+    } catch (error) { warnings.push(error.message); }
+  }
+  if (!applied) return { state: snapshot, changed: false, rejected: warnings.join('; ') || 'no bulletin applied' };
+  const semantic = (value) => JSON.stringify(Object.fromEntries(Object.entries(value.layers)
+    .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])));
+  return { state, changed: semantic(state) !== semantic(snapshot), ...(warnings.length ? { warnings } : {}) };
 }
 
 function ingestTestEvents(snapshot, input, now = Date.now()) {
@@ -454,6 +477,30 @@ function start({ statePath = path.resolve('runtime/atlas-state.json'), host = '1
       }
       return;
     }
+    if (request.method === 'POST' && request.url === '/wolfx-tsunami') {
+      try {
+        const result = ingestWolfxTsunami(state, JSON.parse(await readBody(request)), currentTime());
+        if (result.rejected) {
+          response.writeHead(422, { 'content-type': 'application/json; charset=utf-8' });
+          response.end(JSON.stringify({ ok: false, error: result.rejected }));
+          return;
+        }
+        if (!result.filtered) {
+          state = result.state;
+          commit(state, 'wolfx-tsunami');
+          lastInputAt = new Date(currentTime()).toISOString();
+          lastError = null;
+          if (result.warnings) logger.error(`wolfx-tsunami partial apply: ${result.warnings.join('; ')}`);
+        }
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify({ ok: true, filtered: !!result.filtered, changed: !!result.changed }));
+      } catch (error) {
+        lastError = error.message;
+        response.writeHead(error instanceof SyntaxError ? 400 : (error.statusCode || 422), { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify({ ok: false, error: error.message }));
+      }
+      return;
+    }
     if (testApi && request.method === 'POST' && request.url === '/test/reset') {
       clockOffsetMs = 0;
       state = { ...createAtlasSnapshot(currentTime()), atlasIIConfig: state.atlasIIConfig,
@@ -572,4 +619,4 @@ if (require.main === module) {
   process.once('SIGTERM', stop);
 }
 
-module.exports = { ingestXml, ingestP2P, ingestEewJson, ingestWolfxEq, ingestTestEvents, start, writeSnapshot, SOURCE_NAMES, isStaleEew, parseBulletinTime, WOLFX_EQ_MAX_AGE_MS };
+module.exports = { ingestXml, ingestP2P, ingestEewJson, ingestWolfxEq, ingestWolfxTsunami, ingestTestEvents, start, writeSnapshot, SOURCE_NAMES, isStaleEew, parseBulletinTime, WOLFX_EQ_MAX_AGE_MS };
