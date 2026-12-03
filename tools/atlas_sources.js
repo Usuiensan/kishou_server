@@ -16,6 +16,9 @@ const WOLFX_TSUNAMI_URL = 'https://api.wolfx.jp/jma_tsunami.json';
 const WOLFX_TSUNAMI_WS_URL = 'wss://ws-api.wolfx.jp/jma_tsunami';
 const WOLFX_EQ_MAX_AGE_MS = 600_000;
 const WOLFX_EQ_TRANSFER_LIMIT = 500;
+// 詳細 JSON から ingest へ転送する電文種別。VXSE52 は単独では表示できないが、
+// マッパーが VXSE51 と合成して震源を先行付与するため転送対象に含める。
+const WOLFX_EQ_PRODUCTS = new Set(['VXSE51', 'VXSE52', 'VXSE53']);
 const PROJECTBS_URL = 'wss://telegram-cf.projectbs.cn/jmaeewws/';
 const AXIS_SERVER_LIST_URL = 'https://axis.prioris.jp/api/server/list/';
 const AXIS_REFRESH_URL = 'https://axis.prioris.jp/api/token/refresh/';
@@ -51,7 +54,7 @@ function wolfxEqlistSignatures(listJson) {
   return signatures;
 }
 
-async function pollJma({ fetchImpl = fetch, ingestUrl, processed = new Set(), now = Date.now(), logger = console }) {
+async function pollJma({ fetchImpl = fetch, ingestUrl, processed = new Set(), now = Date.now(), logger = console, onPosted = null }) {
   const response = await fetchImpl(FEED_URL, { timeout: 10_000 });
   if (!response.ok) throw new Error(`JMA feed HTTP ${response.status}`);
   const rows = feedEntries(await response.text()).reverse();
@@ -86,6 +89,9 @@ async function pollJma({ fetchImpl = fetch, ingestUrl, processed = new Set(), no
         continue;
       }
       processed.add(url);
+      if (typeof onPosted === 'function') {
+        try { onPosted({ url, body }); } catch { /* コールバックの失敗でポーリングは止めない */ }
+      }
       let result = {};
       try {
         result = typeof ingest.json === 'function' ? await ingest.json() : JSON.parse(await ingest.text());
@@ -138,7 +144,17 @@ function start({ ingestUrl = 'http://127.0.0.1:8765', logger = console,
     if (polling || stopped) return;
     polling = true;
     try {
-      const result = await pollJma({ fetchImpl, ingestUrl, processed, logger });
+      const result = await pollJma({ fetchImpl, ingestUrl, processed, logger, onPosted: ({ body }) => {
+        // Wolfx 側で震源を合成済みのイベントは、後着した JMA の震度速報
+        // (震源なし) に置換されると震源表示が消える。同一イベントの JMA
+        // 電文を取り込んだら、Wolfx イベントを強制的に再送して合成状態を
+        // 戻す (VXSE53 が来ればどちらからでも確定する)。
+        const match = /<EventID>(\d+)/.exec(body || '');
+        if (match && wolfxComposedEvents.has(match[1])) {
+          wolfxEqForcedEvents.add(match[1]);
+          void refreshWolfxEqDetail();
+        }
+      } });
       await postHealth('jma', result.retryable === 0, result.retryable ? `retryable=${result.retryable}` : null);
       logger.log(`JMA feed checked; accepted=${result.accepted} filtered=${result.filtered}`);
     } catch (error) {
@@ -241,6 +257,9 @@ function start({ ingestUrl = 'http://127.0.0.1:8765', logger = console,
   };
 
   const transferredWolfxEq = new Set();
+  // VXSE52 の震源を合成して送ったイベントと、その再送要求 (JMA 後着対策)。
+  const wolfxComposedEvents = new Set();
+  const wolfxEqForcedEvents = new Set();
   let wolfxEqInFlight = false;
   let wolfxEqPending = false;
   const refreshWolfxEqDetail = async () => {
@@ -252,18 +271,32 @@ function start({ ingestUrl = 'http://127.0.0.1:8765', logger = console,
       const detail = typeof response.json === 'function' ? await response.json() : JSON.parse(await response.text());
       const now = Date.now();
       for (const event of detail?.events || []) {
+        const issuedProducts = new Set((event.reports || [])
+          .filter((item) => item?.status === 'issued').map((item) => item?.product));
+        if (issuedProducts.has('VXSE51') && issuedProducts.has('VXSE52') && !issuedProducts.has('VXSE53')) {
+          wolfxComposedEvents.add(String(event.eventId));
+          while (wolfxComposedEvents.size > WOLFX_EQ_TRANSFER_LIMIT) {
+            wolfxComposedEvents.delete(wolfxComposedEvents.values().next().value);
+          }
+        }
+        const forced = wolfxEqForcedEvents.has(String(event.eventId));
+        let posted = false;
         for (const report of event.reports || []) {
-          if ((report.product !== 'VXSE51' && report.product !== 'VXSE53') || report.status !== 'issued' || transferredWolfxEq.has(report.id)) continue;
+          if (!WOLFX_EQ_PRODUCTS.has(report.product) || report.status !== 'issued') continue;
+          if (!forced && transferredWolfxEq.has(report.id)) continue;
+          if (forced && posted) break;
           const published = Date.parse(report.time);
           if (!Number.isFinite(published) || now - published > WOLFX_EQ_MAX_AGE_MS) continue;
           try {
             await postJson('/wolfx-eq', event);
+            posted = true;
             transferredWolfxEq.add(report.id);
             while (transferredWolfxEq.size > WOLFX_EQ_TRANSFER_LIMIT) {
               transferredWolfxEq.delete(transferredWolfxEq.values().next().value);
             }
           } catch (error) { logger.error(`wolfx-eq ingest failed: ${error.message}`); }
         }
+        if (forced && posted) wolfxEqForcedEvents.delete(String(event.eventId));
       }
     } catch (error) { logger.error(`wolfx-eq detail failed: ${error.message}`); }
     finally {
