@@ -11,16 +11,27 @@ const sample = (name) => fs.readFileSync(path.join(__dirname, 'samples', name), 
 const wolfxEvent = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'wolfx_detail_20261120214603.json'), 'utf8')).events[0];
 
 test('Wolfx震度速報は10分境界を含めて受理し、古い・不正時刻は状態を変えない', () => {
+  const event51 = { ...wolfxEvent, reports: wolfxEvent.reports.filter((report) => report.product !== 'VXSE53') };
   const reportTime = Date.parse('2026-11-20T21:47:00+09:00');
-  const boundary = ingestWolfxEq(createAtlasSnapshot(), wolfxEvent, reportTime + 600_000);
+  const boundary = ingestWolfxEq(createAtlasSnapshot(), event51, reportTime + 600_000);
   assert.equal(boundary.filtered, undefined);
   assert.equal(boundary.changed, true);
-  const stale = ingestWolfxEq(createAtlasSnapshot(), wolfxEvent, reportTime + 600_001);
+  const stale = ingestWolfxEq(createAtlasSnapshot(), event51, reportTime + 600_001);
   assert.equal(stale.filtered, true);
-  const invalid = { ...wolfxEvent, reports: wolfxEvent.reports.map((report) => report.product === 'VXSE51' ? { ...report, time: 'invalid' } : report) };
+  const invalid = { ...event51, reports: event51.reports.map((report) => report.product === 'VXSE51' ? { ...report, time: 'invalid' } : report) };
   assert.equal(ingestWolfxEq(createAtlasSnapshot(), invalid, reportTime).filtered, true);
-  const old = ingestWolfxEq(createAtlasSnapshot(), wolfxEvent, reportTime + 600_001);
+  const old = ingestWolfxEq(createAtlasSnapshot(), event51, reportTime + 600_001);
   assert.equal(old.state.seq || 0, 0);
+});
+
+test('Wolfx震源・震度情報はVXSE53の発表時刻で10分境界を判定する', () => {
+  const reportTime53 = Date.parse('2026-11-20T21:49:00+09:00');
+  const boundary = ingestWolfxEq(createAtlasSnapshot(), wolfxEvent, reportTime53 + 600_000);
+  assert.equal(boundary.filtered, undefined);
+  assert.equal(boundary.changed, true);
+  assert.equal(boundary.state.layers.intensity[0].event.title, '震源・震度に関する情報');
+  const stale = ingestWolfxEq(createAtlasSnapshot(), wolfxEvent, reportTime53 + 600_001);
+  assert.equal(stale.filtered, true);
 });
 
 test('表示内容のない震源速報・海外地震はfilteredになり状態を変えない', () => {
