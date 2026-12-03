@@ -241,7 +241,7 @@ function start({ ingestUrl = 'http://127.0.0.1:8765', logger = console,
       const now = Date.now();
       for (const event of detail?.events || []) {
         for (const report of event.reports || []) {
-          if (report.product !== 'VXSE51' || report.status !== 'issued' || transferredWolfxEq.has(report.id)) continue;
+          if ((report.product !== 'VXSE51' && report.product !== 'VXSE53') || report.status !== 'issued' || transferredWolfxEq.has(report.id)) continue;
           const published = Date.parse(report.time);
           if (!Number.isFinite(published) || now - published > WOLFX_EQ_MAX_AGE_MS) continue;
           try {
