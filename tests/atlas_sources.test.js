@@ -148,3 +148,50 @@ test('津波WSの通知でスナップショットを取得し、md5が変わっ
   } finally { service.stop(); }
 });
 
+const waitFor = async (condition, timeoutMs = 3000) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (condition()) return true;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  return condition();
+};
+
+test('VXSE52だけが増えたイベントも再送され、JMA震度速報の後着では合成イベントを再送する', async () => {
+  FakeWebSocket.instances = [];
+  const calls = [];
+  const eventId = '20261201000000';
+  const fresh = () => new Date(Date.now() - 60_000).toISOString();
+  const report51 = { id: 'r51', product: 'VXSE51', status: 'issued', time: fresh() };
+  const report52 = { id: 'r52', product: 'VXSE52', status: 'issued', time: fresh() };
+  let detail = { events: [{ eventId, reports: [report51] }] };
+  let feedXml = '<feed></feed>';
+  const fetchImpl = async (url, options = {}) => {
+    calls.push([String(url), options]);
+    const target = String(url);
+    if (target.includes('jma_earthquake_detail')) return { ok: true, json: async () => detail };
+    if (target.endsWith('/wolfx-eq')) return { ok: true };
+    if (target.endsWith('eqvol.xml')) return { ok: true, text: async () => feedXml };
+    if (target.endsWith('VXSE51.xml')) return { ok: true, text: async () => `<Report><Head><EventID>${eventId}</EventID></Head></Report>` };
+    if (target.endsWith('/jma')) return { ok: true, json: async () => ({ accepted: true }) };
+    return { ok: true, text: async () => '<feed></feed>' };
+  };
+  const service = start({ ingestUrl: 'http://atlas', fetchImpl, WebSocketImpl: FakeWebSocket,
+    logger: { log() {}, error() {} }, env: {}, pollMs: 40 });
+  const eqPosts = () => calls.filter(([url]) => url.endsWith('/wolfx-eq')).length;
+  try {
+    const socket = FakeWebSocket.instances.find((item) => item.url.includes('jma_eqlist'));
+    assert.ok(socket);
+    socket.emit('message', JSON.stringify({ No1: { EventID: eventId, Title: 'a', time: '1', hypocenter: 'x', magnitude: '2', shindo: '3', depth: '4' } }));
+    assert.equal(await waitFor(() => eqPosts() === 1), true);
+    // VXSE52 が増えたら、その報の転送でイベントが再送される
+    detail = { events: [{ eventId, reports: [report51, report52] }] };
+    socket.emit('message', JSON.stringify({ No1: { EventID: eventId, Title: 'b', time: '1', hypocenter: 'x', magnitude: '2', shindo: '3', depth: '4' } }));
+    assert.equal(await waitFor(() => eqPosts() === 2), true);
+    // JMA の震度速報が後着したら、合成済みイベントが強制再送される
+    feedXml = '<feed><entry><link href="https://example.test/VXSE51.xml"/></entry></feed>';
+    assert.equal(await waitFor(() => eqPosts() === 3), true);
+    assert.equal(calls.filter(([url]) => url.endsWith('/jma')).length, 1);
+  } finally { service.stop(); }
+});
+
