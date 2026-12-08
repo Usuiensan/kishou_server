@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import overlay_archiver
@@ -71,6 +71,30 @@ class OverlayArchiverPageTest(unittest.TestCase):
         self.assertIn("1/2", queued[0][2])
         self.assertIn("2/2", queued[1][2])
         self.assertNotIn("ページ", queued[1][2])
+
+    def test_payload_update_posts_the_rendered_band(self):
+        record = self.record(seq=767)
+        record.update(added=[], trigger="jma")
+        for filename, page, total, duration in [
+            ("767.png", 1, 1, 8000),
+            ("767-p2.png", 3, 4, 7460),
+        ]:
+            metadata = PngImagePlugin.PngInfo()
+            metadata.add_itxt("AtlasBand", json.dumps({
+                "pages": [{"title": "震源・震度に関する情報", "page": page, "total": total}],
+                "durationMs": duration,
+            }, ensure_ascii=False))
+            Image.new("RGBA", (16, 16), (1, 2, 3, 255)).save(
+                self.state_dir / "seq-frames" / filename, pnginfo=metadata
+            )
+
+        with mock.patch.object(self.archiver, "enqueue_webhook") as enqueue:
+            self.archiver.archive_pages(record, set(), float("inf"))
+            self.archiver.flush_pending_posts(record, force=True)
+        captions = [call.args[2] for call in enqueue.call_args_list]
+        self.assertEqual(len(captions), 2)
+        self.assertTrue(captions[0].endswith("（更新） 震源・震度に関する情報 1/1 表示予定 8.0秒"))
+        self.assertTrue(captions[1].endswith("（更新） 震源・震度に関する情報 3/4 表示予定 7.5秒"))
 
     def test_manifest_pages_are_restored_on_restart(self):
         record = self.record()

@@ -12,6 +12,7 @@ EEW 警報級エントリの保持時間は固定秒数ではなく、その報�
 
 - EEW の投稿判定は `lib/eewAnnounce.js` の `isEewPostable`（全件対象）。続報の差分投稿（警報対象区域が増えた場合のみ）など EewTracker の既存の振る舞いは変わりません。
 - 地震情報のテキスト Webhook は `lib/discordWebhook.js` の `shouldNotifyWebhook`（全件対象）、画像 Webhook は `tools/overlay_archiver.py` の `webhook_worthy`（全件対象）。
+- 画像 Webhook では、追加・削除がともに空の状態変化に「（更新）」を付けます。画像に帯が写っていれば、撮影時に表示していた情報の正式名称とページ番号（単ページは `1/1`）を記載します。帯の表示予定時間は撮影時点の予定を小数第1位まで表示します。撮影画像の順番は保存ファイル名に使います。
 - 状態に入った EEW のイベント ID はスナップショットの `eewOutputEvents`（イベント ID → 受信時刻、24時間保持）に記録されます。全件化以降、この記録で出し分けはしません。Discord テキスト側の `eewPosted`（`jma_server.js` が EewTracker の投稿済み記録から付ける）も記録として保持します。
 
 `sourceHealth.jma` と `sourceHealth.p2p` は最終取得/接続状態、成功時刻、エラーを持ちます。A2送出timestampは毎フレームの時刻、JMA/P2P sourceHealthは元データ経路の鮮度、RTSP process/MediaMTX healthは送出状態を示します。RendererはJMA/P2Pのどちらかが停止または120秒以上未更新なら画面上に表示します。
