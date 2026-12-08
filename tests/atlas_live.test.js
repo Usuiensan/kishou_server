@@ -886,3 +886,40 @@ test('モノルビが無いフォールバックでも通常のカタカナに�
   assert.deepEqual(rubies.map((ruby) => ruby.children[0].textContent), ['みなみ', 'し']);
   assert.deepEqual(nameSpan.children.filter((part) => typeof part === 'string'), ['アルプス']);
 });
+
+test('帯の描画情報は同じ報の市町村データ更新とページ送りに追従する', () => {
+  const { band, sandbox, tick, delay, elapse } = loadAtlasLiveBand();
+  const title = '震源・震度に関する情報';
+  const state = { version: 1, seq: 766, layers: { eew: [], tsunami: [], vertical: [], intensity: [{
+    event: { id: '20261208170103', title, serial: 1, publishedAt: '2026-12-08T08:03:00Z' },
+    payload: { render: { maxInt: '1', groups: { '1': ['熊本県熊本'] } }, summaryFrames: [] },
+  }] } };
+  sandbox.applyAtlasSnapshot(structuredClone(state));
+  assert.match(band.textContent, /熊本県熊本/);
+  const assertBand = (page, total) => {
+    const { pages, durationMs } = structuredClone(sandbox.ATLAS_RENDERED_BAND);
+    assert.deepEqual(pages, [{ title, page, total }]);
+    assert.equal(durationMs, delay());
+    assert.ok(durationMs >= 5000);
+  };
+  assertBand(1, 1);
+
+  state.seq = 767;
+  const render = state.layers.intensity[0].payload.render;
+  render.cityGroups = { '1': ['熊本市', '宇城市', '八代市', '山鹿市', '合志市', '菊池市', '御船町',
+    '宇土市', '嘉島町', '益城町', '甲佐町', '美里町', '氷川町', '人吉市', '玉名市'] };
+  sandbox.applyAtlasSnapshot(state);
+  tick();
+  assert.match(band.textContent, /熊本市/);
+  assertBand(1, 2);
+  tick();
+  assertBand(2, 2);
+
+  const previousDuration = delay();
+  elapse(1000);
+  state.seq = 768;
+  state.layers.eew = [{ event: { id: 'warning' }, payload: { render: { warning: true } } }];
+  sandbox.applyAtlasSnapshot(state);
+  assert.equal(sandbox.ATLAS_RENDERED_BAND.durationMs, previousDuration + 2000);
+  assert.equal(delay(), previousDuration + 1000);
+});

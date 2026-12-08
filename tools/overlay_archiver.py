@@ -186,10 +186,20 @@ def transparent_copy(source, target):
     alpha = image.getchannel("A").resize((1920, 1080), Image.Resampling.LANCZOS)
     rgb.putalpha(alpha)
     rgb.save(target, "PNG")
-    return transparent
+    try:
+        band = json.loads(image.info.get("AtlasBand", "null"))
+    except ValueError:
+        band = None
+    return transparent, band
 
 
-def caption_summary(record, page=1, total=1):
+def caption_summary(record, page=1, total=1, band=None):
+    if not record.get("added") and not record.get("removed"):
+        pages = " / ".join(
+            f"{item['title']} {item['page']}/{item['total']}"
+            for item in (band or {}).get("pages", [])
+        )
+        return f"（更新） {pages}".rstrip()
     item = (record.get("added") or [None])[0]
     fraction = f" {page}/{total}" if total > 1 else ""
     if item:
@@ -272,6 +282,7 @@ def archive_record(record, baseline=False, page=1):
     posted_rel = None
     transparent = False
     posted = False
+    band = None
     if os.path.exists(frame_source):
         frame_dir = os.path.join(ARCHIVE_DIR, "frames", day)
         transparent_dir = os.path.join(ARCHIVE_DIR, "transparent", day)
@@ -281,21 +292,21 @@ def archive_record(record, baseline=False, page=1):
         transparent_path = os.path.join(transparent_dir, name)
         with open(frame_source, "rb") as source, open(frame_path, "wb") as target:
             target.write(source.read())
-        transparent = transparent_copy(frame_path, transparent_path)
+        transparent, band = transparent_copy(frame_path, transparent_path)
         frame_rel = f"frames/{day}/{name}"
         posted = not baseline and not transparent and webhook_worthy(record)
         posted_rel = f"transparent/{day}/{name}" if posted else None
         if posted:
             # Hold the post until the record's page set settles so the
             # caption's page fraction uses the true total (see flush).
-            record.setdefault("_pending_posts", []).append((transparent_path, name, page))
+            record.setdefault("_pending_posts", []).append((transparent_path, name, page, band))
             record["_last_page_at"] = time.time()
     manifest = os.path.join(ARCHIVE_DIR, f"manifest-{day}.jsonl")
     with open(manifest, "a", encoding="utf-8") as f:
         json.dump({"ts": record["ts"], "file": frame_rel, "seq": seq, "trigger": record.get("trigger"),
                    "added": record.get("added", []), "removed": record.get("removed", []), "active": record.get("active", {}),
                    "baseline": baseline, "transparent": transparent, "posted": posted, "posted_file": posted_rel,
-                   "page": page}, f, ensure_ascii=False)
+                   "page": page, "band": band}, f, ensure_ascii=False)
         f.write("\n")
     if page == 1:
         save_state(seq)
@@ -318,11 +329,13 @@ def flush_pending_posts(record, force=False):
     total = record.get("_posted_count", 0) + len(pending)
     stamp = datetime.fromisoformat(record["ts"].replace("Z", "+00:00")).astimezone()
     prefix = "アトラス変化 " + stamp.strftime("%Y-%m-%d %H:%M:%S.") + f"{stamp.microsecond // 1000:03d}"
-    for path, name, page in pending:
+    for path, name, page, band in pending:
         caption = prefix
-        summary = caption_summary(record, page=page, total=total)
+        summary = caption_summary(record, page=page, total=total, band=band)
         if summary:
             caption += " " + summary
+        if band and band.get("durationMs"):
+            caption += f" 表示予定 {band['durationMs'] / 1000:.1f}秒"
         enqueue_webhook(path, name, caption)
     record["_posted_count"] = total
     record["_pending_posts"] = []

@@ -31,6 +31,7 @@
 const fs = require('node:fs');
 const http = require('node:http');
 const path = require('node:path');
+const { crc32 } = require('node:zlib');
 const { chromium } = require('playwright-core');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -67,19 +68,28 @@ function argsFrom(argv) {
   return args;
 }
 
+function pngWithBand(png, band) {
+  // PNG iTXt keeps the UTF-8 caption metadata in the same atomic write as the pixels.
+  const data = Buffer.from('iTXtAtlasBand\0\0\0\0\0' + JSON.stringify(band));
+  const chunk = Buffer.allocUnsafe(data.length + 8);
+  chunk.writeUInt32BE(data.length - 4);
+  data.copy(chunk, 4);
+  chunk.writeUInt32BE(crc32(data), chunk.length - 4);
+  return Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]);
+}
+
 async function main() {
   const args = argsFrom(process.argv.slice(2));
   if (!fs.existsSync(args.html)) throw new Error(`Atlas HTML not found: ${args.html}`);
   if (!fs.existsSync(args.state)) throw new Error(`State snapshot not found: ${args.state}`);
 
-  let lastServedSeq = null;
   let lastSavedSeq = null;
   let savedFrames = new Set();
   let savedPageCount = 0;
   let lastPushedState = null;
   const sseClients = new Set();
   const seqFramesDir = path.join(path.dirname(args.state), 'seq-frames');
-  const saveSeqFrame = (seq, png) => {
+  const saveSeqFrame = (seq, png, band) => {
     if (!Number.isInteger(seq)) return;
     const frameKey = png.toString('base64');
     let targetName;
@@ -93,7 +103,7 @@ async function main() {
       fs.mkdirSync(seqFramesDir, { recursive: true });
       const target = path.join(seqFramesDir, targetName);
       const temporary = `${target}.${process.pid}.tmp`;
-      fs.writeFileSync(temporary, png);
+      fs.writeFileSync(temporary, band?.pages.length ? pngWithBand(png, band) : png);
       fs.renameSync(temporary, target);
       const files = fs.readdirSync(seqFramesDir).filter((name) => /^(\d+)(?:-p\d+)?\.png$/.test(name));
       const sequences = [...new Set(files.map((name) => Number(name.match(/^(\d+)/)[1])))].sort((a, b) => b - a);
@@ -114,10 +124,6 @@ async function main() {
     }
   };
   const pushState = (response, body) => {
-    try {
-      const snapshot = JSON.parse(body);
-      if (Number.isInteger(snapshot.seq)) lastServedSeq = snapshot.seq;
-    } catch (_) { /* ignore malformed state */ }
     response.write(`data: ${body}\n\n`);
   };
   const broadcastState = () => {
@@ -143,7 +149,6 @@ async function main() {
     if (pathname === '/atlas-state.json') {
       try {
         const body = fs.readFileSync(args.state);
-        try { const snapshot = JSON.parse(body); if (Number.isInteger(snapshot.seq)) lastServedSeq = snapshot.seq; } catch (_) { /* ignore malformed state */ }
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
         response.end(body);
       } catch (error) {
@@ -246,6 +251,10 @@ async function main() {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
       }
+      const before = await page.evaluate(() => ({
+        seq: window.ATLAS_RENDERED_SEQ,
+        band: window.ATLAS_RENDERED_BAND,
+      }));
       let png;
       try {
         png = await page.screenshot({
@@ -257,15 +266,16 @@ async function main() {
         throw error;
       }
       if (pageErrors.length) throw new Error(`Browser page errors: ${JSON.stringify(pageErrors)}`);
-      // 撮影後に描画済み seq を読み直す。キュー待ちの間に状態が進んだ
-      // 場合、呼び出し時の seq では前 seq のページとして誤紐付けになる。
-      let frameSeq = Number.isInteger(requestedSeq) ? requestedSeq : lastServedSeq;
-      try {
-        const rendered = await page.evaluate(() => window.ATLAS_RENDERED_SEQ);
-        if (Number.isInteger(rendered)) frameSeq = rendered;
-      } catch (_) { /* Keep the requested sequence if the page is unavailable. */ }
+      const after = await page.evaluate(() => ({
+        seq: window.ATLAS_RENDERED_SEQ,
+        band: window.ATLAS_RENDERED_BAND,
+      }));
+      // The band can advance independently of the snapshot while Chrome captures.
+      if (before.seq !== after.seq || before.band?.revision !== after.band?.revision
+          || before.band?.durationMs !== after.band?.durationMs) return;
+      const frameSeq = after.seq;
       if (!previous || !png.equals(previous)) {
-        saveSeqFrame(frameSeq, png);
+        saveSeqFrame(frameSeq, png, after.band);
         const length = Buffer.allocUnsafe(4);
         length.writeUInt32BE(png.length);
         if (!process.stdout.write(Buffer.concat([length, png]))) {
@@ -273,10 +283,10 @@ async function main() {
         }
         previous = png;
         previousSeq = frameSeq;
-      } else if (Number.isInteger(lastServedSeq) && lastServedSeq !== previousSeq) {
+      } else if (Number.isInteger(frameSeq) && frameSeq !== previousSeq) {
         // 状態が変わっても画面が変わらない場合（津波表示中に震度情報が
         // 追加される等）でも、その seq に対応するフレームを残す。
-        saveSeqFrame(frameSeq, png);
+        saveSeqFrame(frameSeq, png, after.band);
         previousSeq = frameSeq;
       }
       } finally {

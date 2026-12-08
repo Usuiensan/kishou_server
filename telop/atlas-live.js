@@ -143,7 +143,7 @@
       ...(entry.payload?.tsunamiObservationFrames || []),
       ...(entry.payload?.tsunamiFrames || []),
     ].map((frame) => ({
-      ...frame, ...(entry.event.training ? { training: true } : {}), updateKey: `${entry.event.id}:${entry.event.serial || 0}:${entry.event.publishedAt || ''}:${frame.change ? `change:${frame.oldLevel}:${frame.newLevel}` : frame.level}:${frame.area || frame.station || ''}:${frame.height || frame.heightLabel || ''}:${frame.arrival || frame.timeLabel || ''}`,
+      ...frame, title: entry.event.title || '津波情報', ...(entry.event.training ? { training: true } : {}), updateKey: `${entry.event.id}:${entry.event.serial || 0}:${entry.event.publishedAt || ''}:${frame.change ? `change:${frame.oldLevel}:${frame.newLevel}` : frame.level}:${frame.area || frame.station || ''}:${frame.height || frame.heightLabel || ''}:${frame.arrival || frame.timeLabel || ''}`,
     }))));
     for (const entry of snapshot.layers.tsunami) {
       for (const key of Object.keys(tsunami)) for (const area of entry.payload?.render?.[key] || []) tsunami[key].add(area);
@@ -304,7 +304,9 @@
     let bandView;
     let firstEarthquake;
     let bandTimer = null;
+    let pageStartedAt = 0;
     let pageDeadline = 0;
+    let bandRevision = 0;
     let pageLimit = 0;
     let tsunamiPage = 0;
     let tsunamiKey = '';
@@ -808,6 +810,7 @@
       bandTimer = null;
       intensity.replaceChildren();
       const metrics = [];
+      const pages = [];
       const measureBlock = (render) => {
         const start = intensity.children.length;
         const { locations, pairs } = render();
@@ -824,7 +827,9 @@
         tsunamiPage = key === tsunamiKey
           ? (tsunamiPage + 1) % frames.length
           : Math.min(tsunamiPage, frames.length - 1);
-        measureBlock(() => renderTsunamiPage(frames[tsunamiPage]));
+        const frame = frames[tsunamiPage];
+        measureBlock(() => renderTsunamiPage(frame));
+        pages.push({ title: frame.title || '津波情報', page: tsunamiPage + 1, total: frames.length });
       }
       tsunamiKey = key;
 
@@ -859,19 +864,23 @@
       firstEarthquake = null;
       for (const { earthquake, block } of ready) {
         if (!activeEarthquakes.has(earthquake.event.id)) continue;
-        const page = block.pages[block.nextPage % block.pages.length];
+        const pageIndex = block.nextPage % block.pages.length;
+        const page = block.pages[pageIndex];
         block.nextPage++;
         firstEarthquake ??= earthquake;
         measureBlock(() => renderEarthquakePage(page, earthquake.data));
+        const { event } = earthquake;
+        pages.push({ title: event.title || event.infoKind || '地震情報', page: pageIndex + 1, total: block.pages.length });
       }
       renderHeadline();
       positionForecastWindow();
 
       const seconds = pageSeconds(metrics);
+      root.ATLAS_RENDERED_BAND = { revision: ++bandRevision, pages, durationMs: seconds * 1000 };
       if (seconds) {
-        const startedAt = Date.now();
-        pageDeadline = startedAt + seconds * 1000;
-        pageLimit = startedAt + 14_000;
+        pageStartedAt = Date.now();
+        pageDeadline = pageStartedAt + seconds * 1000;
+        pageLimit = pageStartedAt + 14_000;
         scheduleBandPage();
       }
     }
@@ -988,6 +997,7 @@
         shownWarningIds.add(eew.event.id);
         if (bandTimer !== null && pageDeadline < pageLimit) {
           pageDeadline = Math.min(pageDeadline + 2000, pageLimit);
+          root.ATLAS_RENDERED_BAND.durationMs = pageDeadline - pageStartedAt;
           scheduleBandPage();
         }
       }
