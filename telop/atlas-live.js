@@ -310,12 +310,15 @@
     let pageLimit = 0;
     let tsunamiPage = 0;
     let tsunamiKey = '';
+    let tsunamiFrames = [];
+    let tsunamiPendingFrames = null;
     const shownWarningIds = new Set();
     let tsunamiSuperFrames = [];
     let tsunamiSuperPage = 0;
     let tsunamiSuperCycle = 0;
     let tsunamiSuperTimer = null;
     let tsunamiSuperActive = false;
+    let tsunamiSuperPendingFrames = null;
     const seenTsunamiUpdates = new Set();
     let eewLeft = 574.5;
 
@@ -374,6 +377,7 @@
       tsunamiSuperTimer = null;
       tsunamiSuperActive = false;
       tsunamiSuperFrames = [];
+      tsunamiSuperPendingFrames = null;
       if (tsunamiSuperElement) {
         tsunamiSuperElement.style.display = 'none';
         tsunamiSuperElement.replaceChildren();
@@ -382,6 +386,16 @@
 
     function advanceTsunamiSuper() {
       const pageCount = Math.ceil(tsunamiSuperFrames.length / 6);
+      // 続報は表示中のページ列を最後まで流してから切り替える。
+      if (tsunamiSuperPendingFrames && tsunamiSuperPage + 1 >= pageCount) {
+        tsunamiSuperFrames = tsunamiSuperPendingFrames;
+        tsunamiSuperPendingFrames = null;
+        tsunamiSuperPage = 0;
+        tsunamiSuperCycle = 0;
+        drawTsunamiSuper();
+        tsunamiSuperTimer = setTimeout(advanceTsunamiSuper, 7500);
+        return;
+      }
       tsunamiSuperPage += 1;
       if (tsunamiSuperPage >= pageCount) {
         tsunamiSuperPage = 0;
@@ -404,14 +418,20 @@
       }
       const fresh = warnings.some((frame) => !seenTsunamiUpdates.has(frame.updateKey));
       for (const frame of warnings) seenTsunamiUpdates.add(frame.updateKey);
-      if (fresh) {
+      if (fresh && tsunamiSuperActive) {
+        // 表示中は即時差し替えせず、最後のページの後に流す。
+        tsunamiSuperPendingFrames = warnings;
+      } else if (fresh) {
         if (tsunamiSuperTimer) clearTimeout(tsunamiSuperTimer);
         tsunamiSuperFrames = warnings;
+        tsunamiSuperPendingFrames = null;
         tsunamiSuperPage = 0;
         tsunamiSuperCycle = 0;
         tsunamiSuperActive = true;
         drawTsunamiSuper();
         tsunamiSuperTimer = setTimeout(advanceTsunamiSuper, 7500);
+      } else if (tsunamiSuperActive && tsunamiSuperPendingFrames) {
+        tsunamiSuperPendingFrames = warnings;
       } else if (tsunamiSuperActive) {
         tsunamiSuperFrames = warnings;
         tsunamiSuperPage %= Math.ceil(warnings.length / 6);
@@ -819,19 +839,36 @@
         metrics.push(measurePage(rows, locations, pairs));
       };
 
-      const frames = bandView.tsunamiFrames;
-      const key = JSON.stringify(frames);
-      if (!frames.length) tsunamiPage = 0;
-      else {
-        // 続報の反映時は旧ページと同じ位置を使い、通常の境界では次へ進む。
-        tsunamiPage = key === tsunamiKey
-          ? (tsunamiPage + 1) % frames.length
-          : Math.min(tsunamiPage, frames.length - 1);
-        const frame = frames[tsunamiPage];
+      const latestFrames = bandView.tsunamiFrames;
+      const latestKey = JSON.stringify(latestFrames);
+      if (!latestFrames.length) {
+        tsunamiFrames = [];
+        tsunamiPendingFrames = null;
+        tsunamiPage = 0;
+        tsunamiKey = '';
+      } else {
+        if (!tsunamiFrames.length) {
+          tsunamiFrames = latestFrames;
+          tsunamiKey = latestKey;
+          tsunamiPage = 0;
+        } else if (latestKey !== tsunamiKey) {
+          // 続報は即時差し替えせず、表示中のフレーム列を最後まで流す。
+          tsunamiPendingFrames = latestFrames;
+        } else {
+          tsunamiPendingFrames = null;
+        }
+        if (tsunamiPendingFrames && tsunamiPage >= tsunamiFrames.length) {
+          tsunamiFrames = tsunamiPendingFrames;
+          tsunamiPendingFrames = null;
+          tsunamiKey = latestKey;
+          tsunamiPage = 0;
+        }
+        if (tsunamiPage >= tsunamiFrames.length) tsunamiPage = 0;
+        const frame = tsunamiFrames[tsunamiPage];
         measureBlock(() => renderTsunamiPage(frame));
-        pages.push({ title: frame.title || '津波情報', page: tsunamiPage + 1, total: frames.length });
+        pages.push({ title: frame.title || '津波情報', page: tsunamiPage + 1, total: tsunamiFrames.length });
+        tsunamiPage += 1;
       }
-      tsunamiKey = key;
 
       const candidates = new Map(bandView.earthquakes.map((earthquake) => [earthquake.event.id, earthquake]));
       const ready = [];
@@ -845,12 +882,32 @@
 
         const { event, data, summaryFrames, longPeriodFrames } = earthquake;
         const revision = JSON.stringify([event.publishedAt, event.serial, event.infoKind, data, summaryFrames, longPeriodFrames]);
-        if (revision !== block.revision) {
+        if (!block.pages?.length) {
           block.revision = revision;
           block.pages = earthquakePages(earthquake);
           block.nextPage = 0;
+          block.earthquake = earthquake;
+          block.pendingRevision = null;
+          block.pendingEarthquake = null;
+        } else if (revision !== block.revision) {
+          // 続報は即時差し替えせず、表示中のページ列を最後まで流す。
+          block.pendingRevision = revision;
+          block.pendingEarthquake = earthquake;
+        } else {
+          block.earthquake = earthquake;
+          block.pendingRevision = null;
+          block.pendingEarthquake = null;
         }
-        if (block.nextPage < block.pages.length * 2) ready.push({ earthquake, block });
+        if (block.pendingEarthquake
+          && (block.nextPage === 0 || block.nextPage % block.pages.length === 0)) {
+          block.revision = block.pendingRevision;
+          block.pages = earthquakePages(block.pendingEarthquake);
+          block.nextPage = 0;
+          block.earthquake = block.pendingEarthquake;
+          block.pendingRevision = null;
+          block.pendingEarthquake = null;
+        }
+        if (block.nextPage < block.pages.length * 2) ready.push({ earthquake: block.earthquake, block });
       }
 
       // 表示中の地震に枠を残し、空きに先着の地震を入れる。

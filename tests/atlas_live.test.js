@@ -174,13 +174,16 @@ test('地震は先着3件を表示し、続報の震度や並び順が変わっ�
   apply();
   assert.deepEqual(shown(), ['A', 'B1', 'C1']);
   tick();
-  assert.deepEqual(shown(), ['A', 'B1', 'C2']);
+  // Bの続報は、表示中だった旧ページ列 (B1→B2) を最後まで流してから切り替える。
+  assert.deepEqual(shown(), ['A', 'B2', 'C2']);
   assert.equal(headline.textContent, 'a');
   tick();
-  assert.deepEqual(shown(), ['B続報', 'C1', 'D']);
+  assert.deepEqual(shown(), ['B1', 'C1', 'D']);
   assert.equal(headline.textContent, 'b');
   tick();
-  assert.deepEqual(shown(), ['B1', 'C2', 'D']);
+  assert.deepEqual(shown(), ['B続報', 'C2', 'D']);
+  tick();
+  assert.deepEqual(shown(), ['B1']);
   tick();
   assert.deepEqual(shown(), ['B続報']);
   tick();
@@ -356,7 +359,7 @@ test('震度情報の震源行をグループルビで描く', () => {
   assert.equal(band.children[0].children[2].children[0].textContent, 'するがわん');
 });
 
-test('津波の続報は全フレームを更新し、ページ位置を維持して範囲外は末尾に丸める', () => {
+test('津波の続報は表示中のフレーム列を最後まで流してから切り替える', () => {
   const { band, sandbox, tick } = loadAtlasLiveBand();
   const state = createAtlasSnapshot();
   const detail = (area, arrival) => ({
@@ -381,11 +384,19 @@ test('津波の続報は全フレームを更新し、ページ位置を維持�
   payload.tsunamiFrames = [detail('区域A', '午後4時'), detail('区域B', '午後5時')];
   apply();
   assert.match(band.children[1].textContent, /午後3時30分/);
+  // 旧フレーム列の最後 (区域B) を流し終えるまでは続報へ切り替えない。
+  tick();
+  assert.equal(area(), '区域A　区域B');
+  tick();
+  assert.equal(area(), '区域A');
+  assert.match(band.children[1].textContent, /午後4時/);
   tick();
   assert.equal(area(), '区域B');
   assert.match(band.children[1].textContent, /午後5時/);
   payload.tsunamiFrames.pop();
   apply();
+  tick();
+  assert.equal(area(), '区域A　区域B');
   tick();
   assert.equal(area(), '区域A');
   tick();
