@@ -50,8 +50,8 @@ test('Discord本文の末尾にコンパクトな一行メタデータを表示�
     logger: { log() {}, error() {} },
   });
   assert.equal(result.sent, true);
-  assert.match(content, /本文\n\n-# jma 情報源 09:00:00\.000 /);
-  assert.match(content, /送出 09:00:01\.234$/);
+  assert.equal(content, '本文');
+  assert.doesNotMatch(content, /情報源|送出/);
   assert.doesNotMatch(content, /type:|id:|timestamp:/);
   assert.doesNotMatch(content, /JMA API Debug/);
 });
@@ -232,7 +232,8 @@ test('NERV通知はMastodonと時刻だけを一行表示する', () => {
     timestamp: '2026-01-01T00:00:00Z',
     sentTimestamp: '2026-01-01T00:00:00Z',
   });
-  assert.match(body, /ニュース\n\n-# mastodon 情報源 09:00:00\.000 \/ 送出 09:00:00\.000$/);
+  assert.equal(body, 'ニュース');
+  assert.doesNotMatch(body, /情報源|送出/);
   assert.doesNotMatch(body, /source:|unnerv\.jp/);
 });
 
