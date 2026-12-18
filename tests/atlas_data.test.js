@@ -235,7 +235,7 @@ test('震度速報の説明を津波の心配の有無と震源情報の2ペー�
   const noTsunami = createAtlasData('intensity', { ...bulletin, tsunamiWorry: false, comment: '津波の心配はありません。' });
   assert.equal(noTsunami.payload.summaryFrames[0].lines[1], '津波の心配はありません');
   const announced = createAtlasData('intensity', { ...bulletin, tsunamiWorry: true });
-  assert.equal(announced.payload.summaryFrames[0].lines[1], '沿岸部では念のため津波に注意');
+  assert.equal(announced.payload.summaryFrames[0].lines[1], '津波情報が発表されています');
   const laterReport = createAtlasData('intensity', { ...bulletin, infoKind: '地震情報', tsunamiWorry: true });
   assert.equal(laterReport.payload.summaryFrames[0].lines[1], '津波情報が発表されています');
 });

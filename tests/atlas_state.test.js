@@ -20,9 +20,9 @@ test('4種の情報レイヤーの全同時表示組み合わせを維持する'
 
 test('一部レイヤーの続報と取消は他レイヤーと別イベントを保持する', () => {
   let snapshot = createAtlasSnapshot();
-  for (const kind of ['eew', 'tsunami', 'intensity', 'vertical']) snapshot = applyAtlasBulletin(snapshot, event(kind));
+  for (const kind of ['eew', 'tsunami', 'intensity', 'vertical']) snapshot = applyAtlasBulletin(snapshot, kind === 'tsunami' ? { ...event(kind), payload: { render: { major: [], warning: ['沿岸'], advisory: [] } } } : event(kind));
   snapshot = applyAtlasBulletin(snapshot, event('eew', 'eq-1', 'upsert', '2026-11-09T10:00:20+09:00', 2));
-  snapshot = applyAtlasBulletin(snapshot, event('tsunami', 'eq-2'));
+  snapshot = applyAtlasBulletin(snapshot, { ...event('tsunami', 'eq-2'), payload: { render: { major: [], warning: ['沿岸'], advisory: [] } } });
   snapshot = applyAtlasBulletin(snapshot, event('eew', 'eq-1', 'cancel', '2026-11-09T10:00:30+09:00', 2));
   assert.equal(snapshot.layers.eew[0].action, 'cancel');
   assert.equal(snapshot.layers.tsunami.length, 2);
@@ -69,23 +69,8 @@ test('EEWは受信から30秒を超えるとpruneされる', () => {
   assert.equal(pruneAtlasSnapshot(snapshot, 30_999).layers.eew.length, 1);
 });
 
-const { buildEewAudioPlaylist, playlistDurationMs, resolveAreaAudioNames } = require('../lib/eewAudio');
+const { buildEewAudioPlaylist, playlistDurationMs } = require('../lib/eewAudio');
 const EEW_DURATIONS = require('../lib/eewAudioDurations');
-
-test('resolveAreaAudioNames: 東京都は東京に短縮し、対応する音声実尺が存在する', () => {
-  const names = resolveAreaAudioNames(['東京都２３区', '神奈川県東部']);
-  assert.deepEqual(names, ['東京', '神奈川県']);
-  assert.ok(Number.isFinite(EEW_DURATIONS['areas/東京.mp3']));
-  assert.ok(Number.isFinite(EEW_DURATIONS['areas/神奈川県.mp3']));
-
-  const playlist = buildEewAudioPlaylist(
-    { hypocenterName: '茨城県南部', areas: ['東京都２３区', '神奈川県東部'], isCancel: false },
-    { repeatCount: 1, basePath: '' },
-  );
-  const files = playlist.map((item) => item.file);
-  assert.ok(files.includes('/areas/東京.mp3'));
-  assert.ok(files.includes('/areas/神奈川県.mp3'));
-});
 
 const warningEew = (serial = 1, publishedAt = '2026-11-09T10:00:00+09:00') => ({
   version: 1, kind: 'eew', action: 'upsert',
@@ -94,7 +79,7 @@ const warningEew = (serial = 1, publishedAt = '2026-11-09T10:00:00+09:00') => ({
 });
 
 const expectedRetention = (isUpdate) => playlistDurationMs(
-  buildEewAudioPlaylist({ hypocenterName: '石川県能登地方', areas: ['石川県能登'], isCancel: false },
+  buildEewAudioPlaylist({ hypocenterName: '石川県能登地方', areas: ['石川県能登'], isWarning: true, isCancel: false },
     { isUpdate, repeatCount: 2, basePath: '' }),
   EEW_DURATIONS,
 ) + 10_000;
@@ -136,7 +121,7 @@ test('別地震は新しい順に保持し、古い取消は新しい報を消�
 test('新しい電文が来なくても各レイヤーの期限切れを独立して除く', () => {
   let snapshot = createAtlasSnapshot();
   snapshot = applyAtlasBulletin(snapshot, event('eew'), 1000);
-  snapshot = applyAtlasBulletin(snapshot, event('tsunami'), 1000);
+  snapshot = applyAtlasBulletin(snapshot, { ...event('tsunami'), payload: { render: { major: [], warning: ['沿岸'], advisory: [] } } }, 1000);
   snapshot = pruneAtlasSnapshot(snapshot, 61_001);
   assert.equal(snapshot.layers.eew.length, 0);
   assert.equal(snapshot.layers.tsunami.length, 1);

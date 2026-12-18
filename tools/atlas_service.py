@@ -230,6 +230,7 @@ def validate_a2_frame(image_path: Path, state_path: Path) -> int:
 
 def check_port_available(host: str, port: int) -> None:
     with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as server:
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server.bind((host, port))
 
 

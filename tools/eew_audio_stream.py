@@ -408,7 +408,7 @@ class EewAudioTracker:
             return
 
         # 警報級のみ音声を再生 (予報級 isWarning=False は鳴らさない)
-        if render.get("isWarning") is False:
+        if render.get("isWarning") is not True:
             return
 
         if key == self._last_key:

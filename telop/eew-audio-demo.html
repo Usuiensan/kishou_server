@@ -527,7 +527,7 @@ function drawAndSpeak(d, isUpdate) {
   eewState.prefs = new Set(prefs);
   eewState.zones = new Set(coveredZonesFor(prefs, d.areas));
 
-  const playlist = EewAudio.buildEewAudioPlaylist(d, { isUpdate, repeatCount: 2, basePath: "audio/eew" });
+  const playlist = EewAudio.buildEewAudioPlaylist({ ...d, isWarning: d.isWarning === true }, { isUpdate, repeatCount: 2, basePath: "audio/eew" });
   const areasSummary = EewAudio.resolveAreaAudioNames(d.areas).join("、");
   log(`${isUpdate ? "続報受信" : "第1報受信"}: ${d.hypocenterName} / 地域=[${areasSummary}] (${playlist.length}パーツ)`);
   void player.playQueue(playlist, { isUpdate });
