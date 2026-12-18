@@ -357,6 +357,11 @@ class EewAudioTracker:
         self._last_event_id: str | None = None
         self._last_key: str | None = None
         self._active_warning: bool = False
+        # 警報音声を既に鳴らした警報対象区域 (render.areas)。警報後の
+        # 予報続報は isWarning=True のまま毎報届くため、対象が増えた
+        # ときだけ続報音声を鳴らす (2026-12-18 北海道東方沖で毎報
+        # alert_update が再起動し無限に流れた)。
+        self._warned_areas: set[str] = set()
 
     def on_snapshot(self, snapshot: dict | None) -> None:
         if not isinstance(snapshot, dict):
@@ -367,6 +372,7 @@ class EewAudioTracker:
                 self._last_event_id = None
                 self._last_key = None
                 self._active_warning = False
+                self._warned_areas = set()
                 self._feeder.stop()
             return
 
@@ -392,6 +398,7 @@ class EewAudioTracker:
                 self._last_event_id = None
                 self._last_key = key
                 self._active_warning = False
+                self._warned_areas = set()
                 if was_warning:
                     cancel_path = self._audio_dir / "phrases" / "alert_cancel.mp3"
                     if cancel_path.is_file():
@@ -408,12 +415,20 @@ class EewAudioTracker:
             return
 
         is_update = bool(self._last_event_id and event_id and event_id == self._last_event_id)
+        areas = list(render.get("areas") or [])
+        if is_update and not (set(areas) - self._warned_areas):
+            # 警報対象が増えていない予報続報。既見集合は保持し
+            # (外れて戻った区域を続報にしない)、音声は鳴らさない。
+            self._last_key = key
+            return
+        if not is_update:
+            self._warned_areas = set()
+        self._warned_areas |= set(areas)
         self._last_event_id = event_id or self._last_event_id
         self._last_key = key
         self._active_warning = True
 
         hypocenter_name = str(render.get("hypocenterName") or "")
-        areas = list(render.get("areas") or [])
         playlist = build_eew_audio_playlist(
             hypocenter_name,
             areas,

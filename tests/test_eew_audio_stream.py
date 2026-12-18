@@ -130,6 +130,51 @@ class EewAudioStreamTests(unittest.TestCase):
         }]}})
         self.assertEqual(calls[-1], ("play", ["alert_cancel.mp3"]))
 
+    def test_tracker_does_not_replay_update_for_forecast_followups(self):
+        # 2026-12-18 北海道東方沖: 警報第5報の後、予報続報が
+        # isWarning=True のまま第37報まで届き、毎報 alert_update が
+        # 再起動して無限に流れた。警報対象が増えたときだけ鳴らす。
+        calls = []
+
+        class StubFeeder:
+            def play(self, playlist):
+                calls.append(("play", [p.name for p, _ in playlist]))
+
+            def stop(self):
+                calls.append(("stop", None))
+
+        def snap(serial, areas, warning=True):
+            return {"layers": {"eew": [{
+                "event": {"id": "20261218215508", "serial": serial,
+                          "publishedAt": f"2026-12-18 21:55:{serial:02d}"},
+                "payload": {"render": {"isWarning": warning,
+                                       "hypocenterName": "北海道東方沖",
+                                       "areas": areas}},
+            }]}}
+
+        tracker = EewAudioTracker(StubFeeder())
+        for serial in (1, 2, 3):
+            tracker.on_snapshot(snap(serial, [], warning=False))
+        self.assertEqual(calls, [])
+
+        tracker.on_snapshot(snap(5, ["根室地方中部", "根室地方南部"]))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][1][0], "alert_start.mp3")
+
+        for serial in range(6, 38):
+            tracker.on_snapshot(snap(serial, ["根室地方中部", "根室地方南部"]))
+        self.assertEqual(len(calls), 1)
+
+        # 警報対象が増えたら続報音声
+        tracker.on_snapshot(snap(38, ["根室地方中部", "根室地方南部", "釧路地方中南部"]))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][1][0], "alert_update.mp3")
+
+        # 対象から外れて戻っても再発火しない
+        tracker.on_snapshot(snap(39, ["根室地方中部"]))
+        tracker.on_snapshot(snap(40, ["根室地方中部", "根室地方南部", "釧路地方中南部"]))
+        self.assertEqual(len(calls), 2)
+
     def test_feeder_streams_silence_then_cuts_to_pcm_on_play(self):
         feeder = EewAudioFeeder(sample_rate=SAMPLE_RATE)
         feeder.start()
