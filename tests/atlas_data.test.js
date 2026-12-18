@@ -283,7 +283,7 @@ test('若干の海面変動は念のため注意と混同せず、予報のみ�
     earthquake: { hypocenter: { name: '北海道東方沖', description: '深さ４０ｋｍ' }, magnitude: '7.2' },
   };
   const data = createAtlasData('intensity', bulletin);
-  assert.equal(data.payload.summaryFrames[0].lines[1], '若干の海面変動・被害の心配なし');
+  assert.equal(data.payload.summaryFrames[0].lines[1], '若干の海面変動はあるが津波被害の心配なし');
 
   const slight = (id, at) => ({
     version: 1, kind: 'tsunami', action: 'upsert',
