@@ -100,3 +100,21 @@ test('津波観測に関する情報を観測点と観測値つきで通知す�
   assert.doesNotMatch(text, /沖合で津波観測/);
   assert.doesNotMatch(text, /予想高さ|【予想】/);
 });
+
+test('津波予報（若干の海面変動）だけでは津波注意報と表示しない', () => {
+  const result = formatTsunami({
+    eventId: 'slight-only',
+    tsunami: {
+      groups: { majorTsunami: [], warning: [], advisory: [] },
+      forecasts: [{
+        area: { name: '北海道太平洋沿岸東部' },
+        category: { code: '71', kind: '津波予報（若干の海面変動）' },
+        maxHeight: '０．２ｍ未満', formattedArrivalTime: '',
+      }],
+    },
+  });
+  const text = result.lines.map((line) => line.text).join('\n');
+  assert.doesNotMatch(text, /津波注意報/);
+  assert.match(text, /若干の海面変動/);
+  assert.match(text, /被害の心配はありません/);
+});

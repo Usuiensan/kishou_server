@@ -852,8 +852,18 @@
           tsunamiKey = latestKey;
           tsunamiPage = 0;
         } else if (latestKey !== tsunamiKey) {
-          // 続報は即時差し替えせず、表示中のフレーム列を最後まで流す。
-          tsunamiPendingFrames = latestFrames;
+          // 続報は原則、表示中のフレーム列を最後まで流す。ただし
+          // 警報・注意報の級構成が変わる格上げ・格下げ・解除は
+          // 古い級を流し続けないよう即時切り替える。
+          const levels = (frames) => [...new Set(frames.map((f) => f.level))].sort().join(',');
+          if (levels(latestFrames) !== levels(tsunamiFrames)) {
+            tsunamiFrames = latestFrames;
+            tsunamiKey = latestKey;
+            tsunamiPendingFrames = null;
+            tsunamiPage = 0;
+          } else {
+            tsunamiPendingFrames = latestFrames;
+          }
         } else {
           tsunamiPendingFrames = null;
         }
@@ -890,9 +900,22 @@
           block.pendingRevision = null;
           block.pendingEarthquake = null;
         } else if (revision !== block.revision) {
-          // 続報は即時差し替えせず、表示中のページ列を最後まで流す。
-          block.pendingRevision = revision;
-          block.pendingEarthquake = earthquake;
+          // 続報は原則、表示中のページ列を最後まで流す。ただし
+          // 震度速報→震源・震度情報のような電文種別の変更は
+          // 詳しい情報が来たということなので即時切り替える
+          // (古い「念のため注意」等を流し続けない)。
+          if (block.earthquake?.event?.infoKind
+            && event.infoKind && block.earthquake.event.infoKind !== event.infoKind) {
+            block.revision = revision;
+            block.pages = earthquakePages(earthquake);
+            block.nextPage = 0;
+            block.earthquake = earthquake;
+            block.pendingRevision = null;
+            block.pendingEarthquake = null;
+          } else {
+            block.pendingRevision = revision;
+            block.pendingEarthquake = earthquake;
+          }
         } else {
           block.earthquake = earthquake;
           block.pendingRevision = null;

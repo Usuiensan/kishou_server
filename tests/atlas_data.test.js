@@ -274,3 +274,23 @@ test('津波一覧の行割りは訓練と追加で予算を狭める', () => {
   const both = lengths(mk({ training: true }, '津波警報追加'));
   assert.ok(Math.max(...both) <= 20, `訓練+追加: ${both}`);
 });
+
+test('若干の海面変動は念のため注意と混同せず、予報のみ津波は古い別イベントを残さない', () => {
+  const bulletin = {
+    eventId: 'slight-frame', infoType: '発表', infoKind: '地震情報', originTimeFormatted: '午後9時54分',
+    tsunamiWorry: 'slight',
+    intensity: { maxInt: '5+', groups: { '5+': ['北海道道東'] }, cityGroups: { '5+': ['別海町'] } },
+    earthquake: { hypocenter: { name: '北海道東方沖', description: '深さ４０ｋｍ' }, magnitude: '7.2' },
+  };
+  const data = createAtlasData('intensity', bulletin);
+  assert.equal(data.payload.summaryFrames[0].lines[1], '若干の海面変動・被害の心配なし');
+
+  const slight = (id, at) => ({
+    version: 1, kind: 'tsunami', action: 'upsert',
+    event: { id, publishedAt: at, infoType: '発表' },
+    payload: { render: { major: [], warning: [], advisory: [] }, tsunamiForecasts: [] },
+  });
+  let state = applyAtlasBulletin(createAtlasSnapshot(), slight('old', '2026-11-30T13:00:00+09:00'), 1000);
+  state = applyAtlasBulletin(state, slight('new', '2026-12-18T22:00:00+09:00'), 2000);
+  assert.deepEqual(state.layers.tsunami.map((e) => e.event.id), ['new']);
+});
