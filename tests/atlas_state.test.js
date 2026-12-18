@@ -224,3 +224,38 @@ test('全表示: maxInt が数値で届く経路 (JMA XML 由来) でも全件�
   assert.equal(typeof numericHigh.eewOutputEvents['g-1'], 'number');
 });
 
+
+test('削除済みEEW最終報の再投入で警報が復活しない', () => {
+  const final = { version: 1, kind: 'eew', action: 'upsert',
+    event: { id: 'eq-final', publishedAt: '2026-12-18T21:58:47+09:00', serial: 37, infoType: '最終報', isFinal: true },
+    payload: { render: { isWarning: true, isFinal: true, areas: ['北海道'] } } };
+  let s = applyAtlasBulletin(createAtlasSnapshot(), final, 1000);
+  s = pruneAtlasSnapshot(s, 1000 + 10 * 60_000);
+  assert.equal(s.layers.eew.length, 0);
+  s = applyAtlasBulletin(s, final, 1000 + 11 * 60_000);
+  assert.equal(s.layers.eew.length, 0);
+});
+
+test('期限切れ津波予報のみレコードは掃除され警報は残る', () => {
+  const mk = (id, render) => ({ version: 1, kind: 'tsunami', action: 'upsert',
+    event: { id, publishedAt: '2026-11-30T13:00:00+09:00', serial: 1, infoType: '発表' },
+    payload: { render, tsunamiForecasts: [] } });
+  let s = applyAtlasBulletin(createAtlasSnapshot(), mk('old-slight', { major: [], warning: [], advisory: [] }), 1000);
+  s = applyAtlasBulletin(s, mk('warn', { major: [], warning: ['沿岸'], advisory: [] }), 1000);
+  const pruned = pruneAtlasSnapshot(s, 1000 + 4 * 60 * 60_000);
+  assert.deepEqual(pruned.layers.tsunami.map((e) => e.event.id), ['warn']);
+});
+
+test('長周期と通常震度情報が互いの表示を消さない', () => {
+  const base = { version: 1, kind: 'intensity', action: 'upsert',
+    event: { id: 'eq-lg', publishedAt: '2026-12-18T22:05:00+09:00', serial: 1, infoType: '発表' } };
+  let s = applyAtlasBulletin(createAtlasSnapshot(), { ...base,
+    payload: { lines: ['震度'], summaryFrames: [{ lines: ['要約'] }], longPeriodFrames: [{ type: 'class', level: '3', names: ['札幌'] }], render: { maxInt: '5+' } } }, 1000);
+  s = applyAtlasBulletin(s, { ...base, event: { ...base.event, publishedAt: '2026-12-18T22:06:00+09:00', serial: 2 },
+    payload: { lines: ['震度続報'], summaryFrames: [{ lines: ['要約2'] }], longPeriodFrames: [], render: { maxInt: '5+' } } }, 2000);
+  assert.equal(s.layers.intensity[0].payload.longPeriodFrames.length, 1);
+  s = applyAtlasBulletin(s, { ...base, event: { ...base.event, publishedAt: '2026-12-18T22:07:00+09:00', serial: 3 },
+    payload: { lines: [], summaryFrames: [], longPeriodFrames: [{ type: 'class', level: '4', names: ['札幌'] }], render: null } }, 3000);
+  assert.equal(s.layers.intensity[0].payload.summaryFrames.length, 1);
+  assert.equal(s.layers.intensity[0].payload.longPeriodFrames[0].level, '4');
+});

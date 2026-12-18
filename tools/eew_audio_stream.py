@@ -9,6 +9,13 @@ import socket
 import subprocess
 import threading
 import time
+from datetime import datetime, timezone
+
+
+def _audio_log(message: str) -> None:
+    # 音声記録: 再生開始・終了・キュー投入を journal に残し、
+    # 無限再生等を後から資料で確定できるようにする (2026-12-18)。
+    print(f"[eew-audio] {datetime.now(timezone.utc).isoformat()} {message}", flush=True)
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_AUDIO_DIR = ROOT / "telop" / "audio" / "eew"
@@ -245,6 +252,7 @@ class EewAudioFeeder:
         self._lock = threading.Lock()
         self._chunks: deque[bytes] = deque()
         self._generation = 0
+        self._playing = False
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -267,7 +275,9 @@ class EewAudioFeeder:
     def stop(self) -> None:
         with self._lock:
             self._generation += 1
+            queued = len(self._chunks)
             self._chunks.clear()
+        _audio_log(f"stop queued_chunks_discarded={queued}")
 
     def play_pcm(self, pcm: bytes) -> None:
         """任意の PCM バイト列を即時再生する (テストおよび直接投入用)。"""
@@ -283,7 +293,10 @@ class EewAudioFeeder:
             gen = self._generation
             self._chunks.clear()
 
+        _audio_log(f"queue playlist_parts={len(playlist)} files={[p.name for p, _ in playlist]}")
+
         def loader() -> None:
+            enqueued = 0
             for path, pause_ms in playlist:
                 with self._lock:
                     if gen != self._generation or self._stop_event.is_set():
@@ -297,6 +310,8 @@ class EewAudioFeeder:
                     if gen != self._generation or self._stop_event.is_set():
                         return
                     self._enqueue_pcm_locked(pcm + pause_bytes)
+                    enqueued += 1
+            _audio_log(f"queue_loaded parts={enqueued}/{len(playlist)}")
 
         threading.Thread(target=loader, daemon=True).start()
 
@@ -310,7 +325,13 @@ class EewAudioFeeder:
     def _next_chunk(self) -> bytes:
         with self._lock:
             if self._chunks:
+                if not self._playing:
+                    self._playing = True
+                    _audio_log("playback_start")
                 return self._chunks.popleft()
+            if self._playing:
+                self._playing = False
+                _audio_log("playback_end")
         return SILENCE_CHUNK
 
     def _serve_loop(self) -> None:
@@ -409,9 +430,11 @@ class EewAudioTracker:
 
         # 警報級のみ音声を再生 (予報級 isWarning=False は鳴らさない)
         if render.get("isWarning") is not True:
+            _audio_log(f"skip forecast event={event_id} serial={serial}")
             return
 
         if key == self._last_key:
+            _audio_log(f"skip duplicate event={event_id} serial={serial}")
             return
 
         is_update = bool(self._last_event_id and event_id and event_id == self._last_event_id)
@@ -420,6 +443,7 @@ class EewAudioTracker:
             # 警報対象が増えていない予報続報。既見集合は保持し
             # (外れて戻った区域を続報にしない)、音声は鳴らさない。
             self._last_key = key
+            _audio_log(f"skip no_new_warning_areas event={event_id} serial={serial} areas={areas}")
             return
         if not is_update:
             self._warned_areas = set()
@@ -435,4 +459,5 @@ class EewAudioTracker:
             is_update=is_update,
             audio_dir=self._audio_dir,
         )
+        _audio_log(f"play event={event_id} serial={serial} update={is_update} areas={areas} parts={len(playlist)}")
         self._feeder.play(playlist)
