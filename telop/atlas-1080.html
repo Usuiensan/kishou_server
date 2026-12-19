@@ -1420,9 +1420,7 @@ const TM_DEMOS = {
       // 震度行の地名列は1行22字まで (区切り含む)。丸縁・字間 (0.06em /
       // 0.08em) 適用後のレイアウト幅 1459.2px に対する実データ検証で
       // はみ出し 0 件になる上限。
-      // 発生時刻を各ページ先頭行へ付ける分、地名列の予算を狭める。
-      const timeLabelLength = data?.originTimeLabel ? [...data.originTimeLabel].length + 3 : 0;
-      const rowBudget = 22 - timeLabelLength;
+      const rowBudget = 22;
       const rows = [];
       for (const level of levels) {
         let names = [];
@@ -1561,9 +1559,6 @@ const TM_DEMOS = {
           && text === `震源は${frame.hypocenterName}`) {
           line.append(trainingPrefix, '震源は');
           appendNameWithRuby(line, frame.hypocenterName, frame.hypocenterReading);
-          if (frame.timeLabel) line.append(`（${frame.timeLabel}ごろ）`);
-        } else if (index === 0 && frame.timeLabel && text.startsWith('震源は')) {
-          line.textContent = `${trainingPrefix}${text}（${frame.timeLabel}ごろ）`;
         } else line.textContent = `${trainingPrefix}${text}`;
         intensity.appendChild(line);
       }
@@ -1632,8 +1627,6 @@ const TM_DEMOS = {
           if (index) areas.append('　');
           appendNameWithRuby(areas, name, data.cityReadings?.[name], data.cityMonoReadings?.[name]);
         });
-        // どの地震の震度か分かるよう発生時刻を付ける。
-        if (offset === 0 && data?.originTimeLabel) areas.append(`（${data.originTimeLabel}ごろ）`);
         line.append(badge, areas);
         intensity.appendChild(line);
       }

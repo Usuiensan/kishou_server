@@ -96,7 +96,7 @@ test('表示済み記録はsnapshotに残り24時間で掃除される', () => {
   assert.deepEqual(expired.displayedEarthquakes, {});
 });
 
-test('震源・震度ページに発生時刻が付く', () => {
+test('震源・震度ページに発生時刻を付けない', () => {
   const { createAtlasData } = require('../lib/atlasData');
   const bulletin = {
     eventId: 'frame-time', infoType: '発表', infoKind: '震源・震度情報', originTimeFormatted: '午後9時55分',
@@ -105,8 +105,8 @@ test('震源・震度ページに発生時刻が付く', () => {
     tsunamiWorry: 'slight',
   };
   const data = createAtlasData('intensity', bulletin);
-  assert.equal(data.payload.render.originTimeLabel, '午後9時55分');
-  assert.equal(data.payload.summaryFrames[1].timeLabel, '午後9時55分');
+  assert.equal(data.payload.render.originTimeLabel, undefined);
+  assert.equal(data.payload.summaryFrames[1].timeLabel, undefined);
 });
 
 // 帯表示の実描画 (atlas_live.test.js と同じ最小DOM)
