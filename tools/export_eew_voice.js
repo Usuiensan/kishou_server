@@ -86,6 +86,13 @@ const FIXED_PHRASES = [
     text: '先ほどの緊急地震速報は取り消されました。',
     ttsText: '先ほどの緊急地震速報は取り消されました。',
   },
+  // 最大震度が段階上昇したときの短い更新音声用 (2026-12-19)。
+  { id: 'max_int_4', text: '最大震度4', ttsText: '最大震度4' },
+  { id: 'max_int_5minus', text: '最大震度5弱', ttsText: '最大震度5弱' },
+  { id: 'max_int_5plus', text: '最大震度5強', ttsText: '最大震度5強' },
+  { id: 'max_int_6minus', text: '最大震度6弱', ttsText: '最大震度6弱' },
+  { id: 'max_int_6plus', text: '最大震度6強', ttsText: '最大震度6強' },
+  { id: 'max_int_7', text: '最大震度7', ttsText: '最大震度7' },
 ];
 
 // 国内・近海 (id < 930) に加えて含める遠地震央地名 ID (941: カムチャツカ半島付近)
@@ -136,13 +143,12 @@ function buildEpicenterItems() {
 function buildAreaItems() {
   const items = [];
   for (const name of [...PREF_NAMES, ...REGION_NAMES]) {
-    const areaName = name === '東京都' ? '東京' : name;
     items.push({
       category: 'areas',
-      id: areaName,
-      text: areaName,
-      ttsText: AREA_TTS_OVERRIDES[areaName] || areaName,
-      file: `areas/${areaName}.mp3`,
+      id: name,
+      text: name,
+      ttsText: AREA_TTS_OVERRIDES[name] || name,
+      file: `areas/${name}.mp3`,
     });
   }
   for (const z of HK4_ZONES) {

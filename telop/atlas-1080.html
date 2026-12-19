@@ -56,7 +56,7 @@
   .blink-new { animation: eewblink 1s steps(1, jump-end) 4.5; }
   /* オプション: 追加地域のテキスト点滅 (白=通常色 ⇔ 黄、地図と同じ位相で最後は白に戻る) */
   @keyframes eewblinkText { 0%, 100% { color: #fff; } 50% { color: #f5e216; } }
-  .blink-text { animation: eewblinkText 1s steps(1, jump-end) 4.5; }
+  .blink-text { animation: eewblinkText 1s steps(1, jump-end) 5; }
 </style>
 <style>
   html, body { margin:0; padding:0; background:transparent; }
@@ -89,7 +89,7 @@ body { background:#101216; margin:0; }
 #atlas-intensity > [data-atlas-second-line] ruby { ruby-position:under; }
 .atlas-intensity-row { min-height:60px; display:grid; grid-template-columns:minmax(150px, max-content) 1fr; column-gap:36px; align-items:center;
   color:#fff; font-size:40px; font-weight:900; line-height:1; }
-.atlas-summary-line { min-height:60px; display:flex; align-items:flex-end; color:#fff; font-size:40px; font-weight:700;
+.atlas-summary-line { min-height:60px; display:flex; align-items:flex-end; color:#fff; font-size:40px; font-weight:900;
   line-height:1; white-space:nowrap; overflow:visible; }
 .atlas-summary-line ruby { ruby-position:over; ruby-align:space-around; line-height:1; }
 .atlas-summary-line rt { font-size:20px; line-height:1; }
@@ -119,29 +119,23 @@ body { background:#101216; margin:0; }
 .atlas-intensity-continuation { height:60px; display:flex; align-items:center; justify-content:center;
   box-sizing:border-box; padding:3px 12px; font-size:31px; line-height:1; white-space:nowrap;
   border:4px solid transparent; visibility:hidden; }
-/* 札の白文字には SVG フィルタ (#atlas-outline-body) による不透明100%の
-   丸縁黒枠と字間を付ける。黒文字の札 (予想札・津波観測札および
-   インラインで #111 が指定される札) には付けない。
-   上部テロップの札以外の文字 (震度行の地名列・サマリー・津波・長周期) は、
-   白→黒→白の二重縁 (#atlas-outline-wbw) と字間 0.10em を使い、太さも
-   行の 900 ではなく 700 に落とす (2026-11-26/27 本人決定)。 */
+/* 札の白文字および上部テロップの札以外の文字には SVG フィルタ (#atlas-outline-body) による
+   不透明100%の丸縁黒枠と字間を付ける。黒文字の札 (予想札・津波観測札および
+   インラインで #111 が指定される札) には付けない。 */
 .atlas-tsunami-badge .atlas-badge-text,
 .atlas-longperiod-badge .atlas-badge-text,
 .atlas-longperiod-class-badge .atlas-badge-text,
 .atlas-intensity-badge .atlas-badge-text { filter: url(#atlas-outline-body); letter-spacing: 0.04em; }
 .atlas-summary-line, .atlas-tsunami-additional, .atlas-tsunami-text,
-.atlas-tsunami-change, .atlas-longperiod-names { filter: url(#atlas-outline-wbw); letter-spacing: 0.10em; font-weight: 700; }
-.atlas-summary-line rt,
-.atlas-longperiod-names rt, .atlas-tsunami-text rt, .atlas-tsunami-change rt { letter-spacing: 0.10em; }
+.atlas-tsunami-change, .atlas-longperiod-names, .atlas-intensity-areas { filter: url(#atlas-outline-body); letter-spacing: 0.06em; }
+.atlas-summary-line rt, .atlas-intensity-areas rt,
+.atlas-longperiod-names rt, .atlas-tsunami-text rt, .atlas-tsunami-change rt { letter-spacing: 0.08em; }
 .atlas-tsunami-forecast-badge .atlas-badge-text,
 .atlas-tsunami-observation-badge .atlas-badge-text,
 .atlas-badge-no-outline .atlas-badge-text { filter: none; }
-.atlas-intensity-areas { filter: url(#atlas-outline-wbw); letter-spacing: 0.10em; font-weight: 700; white-space:pre; overflow:visible; }
+.atlas-intensity-areas { white-space:pre; overflow:visible; }
 .atlas-intensity-areas ruby { ruby-position:over; ruby-align:center; }
-.atlas-intensity-areas rt { font-size:20px; line-height:1; letter-spacing: 0.10em; }
-/* 震度行同士の行間は帯コンテナの gap 8px に 8px を足して 16px にする
-   (津波・長周期など他の行種の間隔は変えない。2026-11-26 本人決定の中間間隔)。 */
-.atlas-intensity-row + .atlas-intensity-row { margin-top: 8px; }
+.atlas-intensity-areas rt { font-size:20px; line-height:1; }
 /* 地名のルビ: 地域を表す固有名詞は全てルビ付き (震度行の市区町村名・
    細分区域名、津波の区域名、長周期の観測点名)。本文40pxに対しルビ20px。 */
 .atlas-longperiod-names ruby { ruby-position:over; ruby-align:center; }
@@ -196,7 +190,7 @@ body { background:#101216; margin:0; }
 </head>
 <body>
 <div id="stage">
-  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="atlas-outline-body" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="dilated"/><feGaussianBlur in="dilated" stdDeviation="0.9" result="blurred"/><feComponentTransfer in="blurred" result="solid"><feFuncA type="discrete" tableValues="0 0.15 0.65 1 1 1 1 1"/></feComponentTransfer><feFlood flood-color="#000000" result="black"/><feComposite in="black" in2="solid" operator="in" result="outline"/><feMerge><feMergeNode in="outline"/><feMergeNode in="SourceGraphic"/></feMerge></filter><filter id="atlas-outline-wbw" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feMorphology in="SourceAlpha" operator="dilate" radius="5.6" result="dilatedW"/><feGaussianBlur in="dilatedW" stdDeviation="1.1" result="blurredW"/><feComponentTransfer in="blurredW" result="solidW"><feFuncA type="discrete" tableValues="0 0.15 0.65 1 1 1 1 1"/></feComponentTransfer><feFlood flood-color="#ffffff" result="white"/><feComposite in="white" in2="solidW" operator="in" result="outlineW"/><feMorphology in="SourceAlpha" operator="dilate" radius="3.2" result="dilatedB"/><feGaussianBlur in="dilatedB" stdDeviation="0.9" result="blurredB"/><feComponentTransfer in="blurredB" result="solidB"><feFuncA type="discrete" tableValues="0 0.15 0.65 1 1 1 1 1"/></feComponentTransfer><feFlood flood-color="#000000" result="blackW"/><feComposite in="blackW" in2="solidB" operator="in" result="outlineB"/><feMerge><feMergeNode in="outlineW"/><feMergeNode in="outlineB"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs></svg><div id="lb-top"><span id="atlas-clock">--:--</span><div id="atlas-source-status" role="status" aria-live="assertive"></div><div id="atlas-intensity"></div></div><div id="lb-left"></div><div id="atlas-headline"></div><div id="tsunami-mini"></div><div id="tsunami-mini-left"></div><div id="tsunami-super"></div><div id="eew-forecast-window"></div><div id="eew-box">
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="atlas-outline-body" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feMorphology in="SourceAlpha" operator="dilate" radius="2.4" result="dilated"/><feGaussianBlur in="dilated" stdDeviation="0.9" result="blurred"/><feComponentTransfer in="blurred" result="solid"><feFuncA type="discrete" tableValues="0 0.15 0.65 1 1 1 1 1"/></feComponentTransfer><feFlood flood-color="#000000" result="black"/><feComposite in="black" in2="solid" operator="in" result="outline"/><feMerge><feMergeNode in="outline"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs></svg><div id="lb-top"><span id="atlas-clock">--:--</span><div id="atlas-source-status" role="status" aria-live="assertive"></div><div id="atlas-intensity"></div></div><div id="lb-left"></div><div id="atlas-headline"></div><div id="tsunami-mini"></div><div id="tsunami-mini-left"></div><div id="tsunami-super"></div><div id="eew-forecast-window"></div><div id="eew-box">
     <div id="map-cell"></div>
     <div id="body-cell">
       <div id="title-band">緊急地震速報（気象庁）</div>
@@ -460,8 +454,8 @@ function resolvePrefs(d) {
 }
 /* 表示中データの状態 (続報の差分計算用) */
 const eewState = { prefs: new Set(), zones: new Set() };
-/* テキスト点滅オプション (既定 ON)。続報で追加された地域名は地図と同じ位相で点滅し、白で終わる */
-let textBlink = true;
+/* テキスト点滅オプション (既定 OFF)。ON のとき続報で追加された地域名も点滅する */
+let textBlink = false;
 window.setEEWTextBlink = (v) => { textBlink = !!v; };
 /* 表示トークンのうち、追加された県・予報区を含むものの集合 */
 function blinkTokens(prefs, areas, added, addedZones, vertical = false) {
@@ -478,7 +472,7 @@ function blinkTokens(prefs, areas, added, addedZones, vertical = false) {
       if (covered.some(p => added.has(p))) out.add(t);
       continue;
     }
-    const pref = areaToPref(t) || PREF_NAMES.find(p => shortName(p) === t);
+    const pref = areaToPref(t);
     const covered = t === "甲信" ? ["山梨県", "長野県"]
       : t === "新潟" ? ["新潟県"]
         : Object.values(REGION_OF).includes(t) ? prefs.filter(p => REGION_OF[p] === t)
@@ -503,7 +497,7 @@ function renderEEW(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("map-cell"), prefs, d.areas, epi, 214, 262, new Set());
   document.getElementById("headline").textContent =
-    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒" + (d.awaitingFollowup ? "（続報未受信）" : "");
   fitHeadline(document.getElementById("headline"));
   const areasEl = document.getElementById("areas");
   const lay = layoutAreas(prefs, d.areas);
@@ -523,7 +517,7 @@ function renderEEWUpdate(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("map-cell"), prefs, d.areas, epi, 214, 262, added);
   document.getElementById("headline").textContent =
-    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒" + (d.awaitingFollowup ? "（続報未受信）" : "");
   fitHeadline(document.getElementById("headline"));
   const areasEl = document.getElementById("areas");
   const lay = layoutAreas(prefs, d.areas);
@@ -561,7 +555,7 @@ function renderEEWVertical(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("v-map"), prefs, d.areas, epi, VF.w - 6, VF.mapH - 6, new Set());
   document.getElementById("v-headline").textContent =
-    d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "") + (d.awaitingFollowup ? "（続報未受信）" : "");
   const columns = layoutAreas(prefs, d.areas).lines;
   document.getElementById("v-areas").innerHTML =
     columns.map(line =>
@@ -578,7 +572,7 @@ function renderEEWVerticalUpdate(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("v-map"), prefs, d.areas, epi, VF.w - 6, VF.mapH - 6, added);
   document.getElementById("v-headline").textContent =
-    d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "") + (d.awaitingFollowup ? "（続報未受信）" : "");
   const columns = layoutAreas(prefs, d.areas).lines;
   const bt = textBlink ? blinkTokens(prefs, d.areas, addedP, addedZ, true) : new Set();
   document.getElementById("v-areas").innerHTML =
@@ -812,6 +806,14 @@ const TM_DEMOS = {
       || Number(b.event?.serial || 0) - Number(a.event?.serial || 0));
   }
 
+  // 表示済み判定に使う revision。表示側のページ列生成材料が変われば
+  // 変わる。snapshot の displayedEarthquakes と照合する。
+  function earthquakeRevision(earthquake) {
+    return JSON.stringify([earthquake.event.publishedAt, earthquake.event.serial,
+      earthquake.event.infoKind, earthquake.data, earthquake.summaryFrames,
+      earthquake.longPeriodFrames]);
+  }
+
   function intensityAtLeastOne(intensity) {
     return Number.parseInt(intensity?.maxInt, 10) >= 1;
   }
@@ -945,7 +947,7 @@ const TM_DEMOS = {
       ...(entry.payload?.tsunamiObservationFrames || []),
       ...(entry.payload?.tsunamiFrames || []),
     ].map((frame) => ({
-      ...frame, title: entry.event.title || '津波情報', ...(entry.event.training ? { training: true } : {}), updateKey: `${entry.event.id}:${entry.event.serial || 0}:${entry.event.publishedAt || ''}:${frame.change ? `change:${frame.oldLevel}:${frame.newLevel}` : frame.level}:${frame.area || frame.station || ''}:${frame.height || frame.heightLabel || ''}:${frame.arrival || frame.timeLabel || ''}`,
+      ...frame, ...(entry.event.training ? { training: true } : {}), updateKey: `${entry.event.id}:${entry.event.serial || 0}:${entry.event.publishedAt || ''}:${frame.change ? `change:${frame.oldLevel}:${frame.newLevel}` : frame.level}:${frame.area || frame.station || ''}:${frame.height || frame.heightLabel || ''}:${frame.arrival || frame.timeLabel || ''}`,
     }))));
     for (const entry of snapshot.layers.tsunami) {
       for (const key of Object.keys(tsunami)) for (const area of entry.payload?.render?.[key] || []) tsunami[key].add(area);
@@ -953,9 +955,12 @@ const TM_DEMOS = {
     const headlines = new Map(snapshot.layers.vertical
       .filter((entry) => entry.action !== 'cancel' && entry.payload?.text)
       .map(({ event, payload }) => [event.id, payload]));
-    const earthquakes = snapshot.layers.intensity
-      .filter((entry) => entry.action !== 'cancel' && intensityAtLeastOne(entry.payload?.render))
-      .sort((a, b) => (a.receivedAt ?? 0) - (b.receivedAt ?? 0))
+    // 地震は先着順でなく新しい順。2周表示し終えた revision は
+    // snapshot の表示済み記録で除外し、再起動後も再表示しない
+    // (2026-12-18 旧地震が枠を占有し新地震が空き待ちになった)。
+    const displayed = snapshot.displayedEarthquakes || {};
+    const earthquakes = newestFirst(snapshot.layers.intensity
+      .filter((entry) => entry.action !== 'cancel' && intensityAtLeastOne(entry.payload?.render)))
       .map(({ event, payload }) => {
         const training = event.training ? { training: true } : {};
         return {
@@ -965,7 +970,8 @@ const TM_DEMOS = {
           longPeriodFrames: (payload.longPeriodFrames || []).map((frame) => ({ ...frame, ...training })),
           headline: headlines.get(event.id),
         };
-      });
+      })
+      .filter((earthquake) => displayed[earthquake.event.id]?.revision !== earthquakeRevision(earthquake));
     return {
       eew,
       eewWindow,
@@ -1102,13 +1108,23 @@ const TM_DEMOS = {
     let keepHorizontalForVertical = false;
     let lTransitionTimer = null;
     const earthquakeBlocks = new Map();
+    function notifyDisplayedEarthquake(eventId, revision) {
+      // 配信サーバー経由で ingest の snapshot へ表示済みを記録する。
+      // 失敗しても表示は止めない (次回再表示されるだけ)。
+      try {
+        const result = fetch('/displayed-earthquakes', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ eventId, revision }),
+        });
+        if (result && typeof result.catch === 'function') result.catch(() => {});
+      } catch { /* 表示継続を優先 */ }
+    }
     let activeEarthquakes = new Set();
     let bandView;
     let firstEarthquake;
     let bandTimer = null;
-    let pageStartedAt = 0;
     let pageDeadline = 0;
-    let bandRevision = 0;
     let pageLimit = 0;
     let tsunamiPage = 0;
     let tsunamiKey = '';
@@ -1404,13 +1420,16 @@ const TM_DEMOS = {
       // 震度行の地名列は1行22字まで (区切り含む)。丸縁・字間 (0.06em /
       // 0.08em) 適用後のレイアウト幅 1459.2px に対する実データ検証で
       // はみ出し 0 件になる上限。
+      // 発生時刻を各ページ先頭行へ付ける分、地名列の予算を狭める。
+      const timeLabelLength = data?.originTimeLabel ? [...data.originTimeLabel].length + 3 : 0;
+      const rowBudget = 22 - timeLabelLength;
       const rows = [];
       for (const level of levels) {
         let names = [];
         let characters = 0;
         for (const name of groups?.[level] || []) {
           const length = [...name].length + (names.length ? 1 : 0);
-          if (names.length && characters + length > 22) {
+          if (names.length && characters + length > rowBudget) {
             rows.push({ level, names, first: !rows.some((row) => row.level === level) });
             names = [];
             characters = 0;
@@ -1542,6 +1561,9 @@ const TM_DEMOS = {
           && text === `震源は${frame.hypocenterName}`) {
           line.append(trainingPrefix, '震源は');
           appendNameWithRuby(line, frame.hypocenterName, frame.hypocenterReading);
+          if (frame.timeLabel) line.append(`（${frame.timeLabel}ごろ）`);
+        } else if (index === 0 && frame.timeLabel && text.startsWith('震源は')) {
+          line.textContent = `${trainingPrefix}${text}（${frame.timeLabel}ごろ）`;
         } else line.textContent = `${trainingPrefix}${text}`;
         intensity.appendChild(line);
       }
@@ -1610,6 +1632,8 @@ const TM_DEMOS = {
           if (index) areas.append('　');
           appendNameWithRuby(areas, name, data.cityReadings?.[name], data.cityMonoReadings?.[name]);
         });
+        // どの地震の震度か分かるよう発生時刻を付ける。
+        if (offset === 0 && data?.originTimeLabel) areas.append(`（${data.originTimeLabel}ごろ）`);
         line.append(badge, areas);
         intensity.appendChild(line);
       }
@@ -1632,7 +1656,6 @@ const TM_DEMOS = {
       bandTimer = null;
       intensity.replaceChildren();
       const metrics = [];
-      const pages = [];
       const measureBlock = (render) => {
         const start = intensity.children.length;
         const { locations, pairs } = render();
@@ -1666,24 +1689,22 @@ const TM_DEMOS = {
           tsunamiPage = 0;
         }
         if (tsunamiPage >= tsunamiFrames.length) tsunamiPage = 0;
-        const frame = tsunamiFrames[tsunamiPage];
-        measureBlock(() => renderTsunamiPage(frame));
-        pages.push({ title: frame.title || '津波情報', page: tsunamiPage + 1, total: tsunamiFrames.length });
+        measureBlock(() => renderTsunamiPage(tsunamiFrames[tsunamiPage]));
         tsunamiPage += 1;
       }
 
       const candidates = new Map(bandView.earthquakes.map((earthquake) => [earthquake.event.id, earthquake]));
+      for (const id of [...earthquakeBlocks.keys()]) {
+        if (!candidates.has(id)) earthquakeBlocks.delete(id);
+      }
       const ready = [];
-      for (const [id, block] of earthquakeBlocks) {
-        const earthquake = candidates.get(id);
-        if (!earthquake) {
-          earthquakeBlocks.delete(id);
-          continue;
-        }
+      // 新しい順 (bandView.earthquakes の順) に処理する。
+      for (const earthquake of bandView.earthquakes) {
+        const block = earthquakeBlocks.get(earthquake.event.id);
+        if (!block) continue;
         if (bandView.display.earthquakeTelop === false) continue;
 
-        const { event, data, summaryFrames, longPeriodFrames } = earthquake;
-        const revision = JSON.stringify([event.publishedAt, event.serial, event.infoKind, data, summaryFrames, longPeriodFrames]);
+        const revision = earthquakeRevision(earthquake);
         if (!block.pages?.length) {
           block.revision = revision;
           block.pages = earthquakePages(earthquake);
@@ -1712,34 +1733,38 @@ const TM_DEMOS = {
         if (block.nextPage < block.pages.length * 2) ready.push({ earthquake: block.earthquake, block });
       }
 
-      // 表示中の地震に枠を残し、空きに先着の地震を入れる。
-      const nextActive = new Set(ready.map(({ earthquake }) => earthquake.event.id)
-        .filter((id) => activeEarthquakes.has(id)));
+      // 同時表示枠は新しい順に最大3件。EEW警報中は旧地震を退避させ
+      // 最新1件だけにする (2026-12-18 旧地震と警報が同居した)。
+      const eewWarning = bandView.eew?.payload?.render?.isWarning === true;
+      const limit = eewWarning ? 1 : 3;
+      const nextActive = new Set();
       for (const { earthquake } of ready) {
-        if (nextActive.size === 3) break;
+        if (nextActive.size === limit) break;
         nextActive.add(earthquake.event.id);
       }
       activeEarthquakes = nextActive;
       firstEarthquake = null;
       for (const { earthquake, block } of ready) {
         if (!activeEarthquakes.has(earthquake.event.id)) continue;
-        const pageIndex = block.nextPage % block.pages.length;
-        const page = block.pages[pageIndex];
+        const page = block.pages[block.nextPage % block.pages.length];
         block.nextPage++;
+        if (block.nextPage >= block.pages.length * 2 && block.notifiedRevision !== block.revision) {
+          // 2周表示し終えたら表示済みとして記録側へ通知する。
+          // 再起動後に同じ revision を再表示しないため。
+          block.notifiedRevision = block.revision;
+          notifyDisplayedEarthquake(earthquake.event.id, block.revision);
+        }
         firstEarthquake ??= earthquake;
         measureBlock(() => renderEarthquakePage(page, earthquake.data));
-        const { event } = earthquake;
-        pages.push({ title: event.title || event.infoKind || '地震情報', page: pageIndex + 1, total: block.pages.length });
       }
       renderHeadline();
       positionForecastWindow();
 
       const seconds = pageSeconds(metrics);
-      root.ATLAS_RENDERED_BAND = { revision: ++bandRevision, pages, durationMs: seconds * 1000 };
       if (seconds) {
-        pageStartedAt = Date.now();
-        pageDeadline = pageStartedAt + seconds * 1000;
-        pageLimit = pageStartedAt + 14_000;
+        const startedAt = Date.now();
+        pageDeadline = startedAt + seconds * 1000;
+        pageLimit = startedAt + 14_000;
         scheduleBandPage();
       }
     }
@@ -1788,13 +1813,17 @@ const TM_DEMOS = {
       if (clock) clock.textContent = new Intl.DateTimeFormat('ja-JP', { timeZone: 'Asia/Tokyo', hour: '2-digit', minute: '2-digit' }).format(new Date());
       if (sourceStatus) {
         const stale = view.staleSources;
-        sourceStatus.textContent = stale.length ? `情報源未更新: ${stale.join(' / ').toUpperCase()}` : '';
-        sourceStatus.style.display = stale.length ? 'block' : 'none';
+        const awaiting = view.eew?.payload?.render?.awaitingFollowup === true;
+        const parts = [];
+        if (awaiting) parts.push('緊急地震速報 続報未受信');
+        if (stale.length) parts.push(`情報源未更新: ${stale.join(' / ').toUpperCase()}`);
+        sourceStatus.textContent = parts.join(' / ');
+        sourceStatus.style.display = parts.length ? 'block' : 'none';
       }
       if (testNotice) testNotice.style.display = view.testMode ? 'flex' : 'none';
 
       const eew = view.eew;
-      const eewKey = eew ? `${eew.event.id}:${eew.event.serial}:${eew.event.publishedAt}` : '';
+      const eewKey = eew ? `${eew.event.id}:${eew.event.serial}:${eew.event.publishedAt}:${eew.payload?.render?.awaitingFollowup ? 'awaiting' : ''}` : '';
       const { horizontal: eewHorizontal, vertical: eewVertical } = eewVisibility(view.display, lEnabled, keepHorizontalForVertical);
       let alphaDirty = false;
       if (eewKey !== lastEew || eewHorizontal !== lastEewHorizontal || eewVertical !== lastEewVertical) {
@@ -1856,7 +1885,6 @@ const TM_DEMOS = {
         shownWarningIds.add(eew.event.id);
         if (bandTimer !== null && pageDeadline < pageLimit) {
           pageDeadline = Math.min(pageDeadline + 2000, pageLimit);
-          root.ATLAS_RENDERED_BAND.durationMs = pageDeadline - pageStartedAt;
           scheduleBandPage();
         }
       }
@@ -1978,7 +2006,7 @@ const TM_DEMOS = {
     poll();
   }
 
-  return { composeAtlasView, staleSources, install, syncTsunamiBlinkClock, eewVisibility, eewDisplayMode, eewForecastWindowLines, eewForecastDataLine, pageSeconds, tsunamiHeightData, tsunamiArrivalData, tsunamiForecastValues, longPeriodPages };
+  return { composeAtlasView, earthquakeRevision, staleSources, install, syncTsunamiBlinkClock, eewVisibility, eewDisplayMode, eewForecastWindowLines, eewForecastDataLine, pageSeconds, tsunamiHeightData, tsunamiArrivalData, tsunamiForecastValues, longPeriodPages };
 });
 
 if (typeof document !== 'undefined') AtlasLive.install(globalThis.ATLAS_INITIAL_STATE);

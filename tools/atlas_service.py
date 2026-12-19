@@ -847,6 +847,8 @@ def main() -> None:
                         help="do not start the Atlas II sender (overlay-only operation)")
     parser.add_argument("--test-mode", action="store_true", help="show the non-live-data notice in the rendered output")
     args = parser.parse_args()
+    # 表示側の「表示済み地震」通知を capture が ingest へ中継する宛先。
+    os.environ.setdefault("ATLAS_INGEST_URL", f"http://{args.host}:{args.port}")
     run(args.mediamtx, args.runtime, args.config, args.chrome, args.host,
         args.port, args.url, args.ffmpeg, args.test_api, args.test_api_host, args.test_api_port,
         args.overlay_url, not args.no_live_sources, args.test_mode,

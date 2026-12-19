@@ -56,7 +56,7 @@ test('tsunami regions from independent active events are combined by category', 
   assert.deepEqual(composeAtlasView(state).tsunami, { major: ['石川県'], warning: ['富山県', '新潟県'], advisory: ['佐渡'] });
 });
 
-test('初回受信した複数の地震は受信時刻順で表示候補にする', () => {
+test('複数の地震は発表時刻の新しい順で表示候補にする', () => {
   const state = snapshot(['intensity']);
   const latest = JSON.parse(JSON.stringify(state.layers.intensity[0]));
   latest.event = { id: 'latest', publishedAt: '2026-11-12T00:00:00Z' };
@@ -64,5 +64,5 @@ test('初回受信した複数の地震は受信時刻順で表示候補にす�
   state.layers.intensity[0].receivedAt = 10;
   state.layers.intensity.unshift(latest);
   const view = composeAtlasView(state);
-  assert.deepEqual(view.earthquakes.map(({ event }) => event.id), ['intensity-1', 'latest']);
+  assert.deepEqual(view.earthquakes.map(({ event }) => event.id), ['latest', 'intensity-1']);
 });

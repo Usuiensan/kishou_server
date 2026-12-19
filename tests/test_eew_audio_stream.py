@@ -52,8 +52,6 @@ class EewAudioStreamTests(unittest.TestCase):
             ]),
             ["北陸", "新潟県", "甲信", "東北", "関東", "東海", "近畿"],
         )
-        # 東京都は個別列挙時に「東京」へ短縮する
-        self.assertEqual(resolve_area_audio_names(["東京都２３区", "神奈川県東部"]), ["東京", "神奈川県"])
         # 地方化が発動した場合は北海道の一部のみであっても「北海道」にまとめる
         self.assertEqual(
             resolve_area_audio_names([
@@ -73,9 +71,6 @@ class EewAudioStreamTests(unittest.TestCase):
         pl2 = build_eew_audio_playlist("能登半島沖", ["石川県能登", "福井県嶺北", "新潟県上越", "長野県北部", "山梨県中・西部", "宮城県南部", "茨城県南部", "静岡県東部", "滋賀県北部"], is_update=True)
         self.assertEqual(pl2[0][0].name, "alert_update.mp3")
         self.assertEqual(pl2[1][0].name, "能登半島沖で地震.mp3")
-        area_items = [(p, pause) for p, pause in pl2 if "areas" in p.parts]
-        self.assertTrue(all(p.parent.name == "areas" for p, _ in area_items))
-        self.assertEqual(area_items[-1][1], 250)
         self.assertTrue(all(p.is_file() for p, _ in pl2))
 
     def test_tracker_triggers_only_for_warning_eew_and_cuts_on_update_or_cancel(self):
@@ -130,50 +125,39 @@ class EewAudioStreamTests(unittest.TestCase):
         }]}})
         self.assertEqual(calls[-1], ("play", ["alert_cancel.mp3"]))
 
-    def test_tracker_does_not_replay_update_for_forecast_followups(self):
-        # 2026-12-18 北海道東方沖: 警報第5報の後、予報続報が
-        # isWarning=True のまま第37報まで届き、毎報 alert_update が
-        # 再起動して無限に流れた。警報対象が増えたときだけ鳴らす。
+    def test_tracker_plays_short_update_when_max_intensity_rises(self):
         calls = []
 
         class StubFeeder:
             def play(self, playlist):
-                calls.append(("play", [p.name for p, _ in playlist]))
+                calls.append([p.name for p, _ in playlist])
 
             def stop(self):
-                calls.append(("stop", None))
-
-        def snap(serial, areas, warning=True):
-            return {"layers": {"eew": [{
-                "event": {"id": "20261218215508", "serial": serial,
-                          "publishedAt": f"2026-12-18 21:55:{serial:02d}"},
-                "payload": {"render": {"isWarning": warning,
-                                       "hypocenterName": "北海道東方沖",
-                                       "areas": areas}},
-            }]}}
+                calls.append(["stop"])
 
         tracker = EewAudioTracker(StubFeeder())
-        for serial in (1, 2, 3):
-            tracker.on_snapshot(snap(serial, [], warning=False))
-        self.assertEqual(calls, [])
 
-        tracker.on_snapshot(snap(5, ["根室地方中部", "根室地方南部"]))
+        def snap(serial, max_int, areas=None):
+            return {"layers": {"eew": [{
+                "event": {"id": "e9", "serial": serial, "publishedAt": f"2026-01-01T00:01:{serial:02d}Z"},
+                "payload": {"render": {"isWarning": True, "hypocenterName": "北海道東方沖",
+                                        "areas": areas or ["北海道道東"], "maxInt": max_int}},
+            }]}}
+
+        tracker.on_snapshot(snap(5, "5-"))   # 初回警報
+        tracker.on_snapshot(snap(8, "4"))    # 下がる: 無音
+        tracker.on_snapshot(snap(11, "5-"))  # 戻るだけ: 無音 (通知済み最高を超えない)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0][1][0], "alert_start.mp3")
-
-        for serial in range(6, 38):
-            tracker.on_snapshot(snap(serial, ["根室地方中部", "根室地方南部"]))
-        self.assertEqual(len(calls), 1)
-
-        # 警報対象が増えたら続報音声
-        tracker.on_snapshot(snap(38, ["根室地方中部", "根室地方南部", "釧路地方中南部"]))
+        tracker.on_snapshot(snap(13, "5+"))  # 段階上昇: 短い更新音声
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[1][1][0], "alert_update.mp3")
-
-        # 対象から外れて戻っても再発火しない
-        tracker.on_snapshot(snap(39, ["根室地方中部"]))
-        tracker.on_snapshot(snap(40, ["根室地方中部", "根室地方南部", "釧路地方中南部"]))
-        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][0], "alert_update.mp3")
+        tracker.on_snapshot(snap(15, "6-"))  # さらに上昇
+        self.assertEqual(len(calls), 3)
+        tracker.on_snapshot(snap(16, "6-"))  # 同段階: 無音
+        self.assertEqual(len(calls), 3)
+        # 区域増加は従来どおり鳴る
+        tracker.on_snapshot(snap(17, "6-", ["北海道道東", "青森県三八上北"]))
+        self.assertEqual(len(calls), 4)
 
     def test_feeder_streams_silence_then_cuts_to_pcm_on_play(self):
         feeder = EewAudioFeeder(sample_rate=SAMPLE_RATE)

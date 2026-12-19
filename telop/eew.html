@@ -56,7 +56,7 @@
   .blink-new { animation: eewblink 1s steps(1, jump-end) 4.5; }
   /* オプション: 追加地域のテキスト点滅 (白=通常色 ⇔ 黄、地図と同じ位相で最後は白に戻る) */
   @keyframes eewblinkText { 0%, 100% { color: #fff; } 50% { color: #f5e216; } }
-  .blink-text { animation: eewblinkText 1s steps(1, jump-end) 4.5; }
+  .blink-text { animation: eewblinkText 1s steps(1, jump-end) 5; }
 </style>
 </head>
 <body>
@@ -317,8 +317,8 @@ function resolvePrefs(d) {
 }
 /* 表示中データの状態 (続報の差分計算用) */
 const eewState = { prefs: new Set(), zones: new Set() };
-/* テキスト点滅オプション (既定 ON)。続報で追加された地域名は地図と同じ位相で点滅し、白で終わる */
-let textBlink = true;
+/* テキスト点滅オプション (既定 OFF)。ON のとき続報で追加された地域名も点滅する */
+let textBlink = false;
 window.setEEWTextBlink = (v) => { textBlink = !!v; };
 /* 表示トークンのうち、追加された県・予報区を含むものの集合 */
 function blinkTokens(prefs, areas, added, addedZones, vertical = false) {
@@ -335,7 +335,7 @@ function blinkTokens(prefs, areas, added, addedZones, vertical = false) {
       if (covered.some(p => added.has(p))) out.add(t);
       continue;
     }
-    const pref = areaToPref(t) || PREF_NAMES.find(p => shortName(p) === t);
+    const pref = areaToPref(t);
     const covered = t === "甲信" ? ["山梨県", "長野県"]
       : t === "新潟" ? ["新潟県"]
         : Object.values(REGION_OF).includes(t) ? prefs.filter(p => REGION_OF[p] === t)
@@ -360,7 +360,7 @@ function renderEEW(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("map-cell"), prefs, d.areas, epi, 214, 262, new Set());
   document.getElementById("headline").textContent =
-    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒" + (d.awaitingFollowup ? "（続報未受信）" : "");
   fitHeadline(document.getElementById("headline"));
   const areasEl = document.getElementById("areas");
   const lay = layoutAreas(prefs, d.areas);
@@ -380,7 +380,7 @@ function renderEEWUpdate(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("map-cell"), prefs, d.areas, epi, 214, 262, added);
   document.getElementById("headline").textContent =
-    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震 " : "") + "強い揺れに警戒" + (d.awaitingFollowup ? "（続報未受信）" : "");
   fitHeadline(document.getElementById("headline"));
   const areasEl = document.getElementById("areas");
   const lay = layoutAreas(prefs, d.areas);
@@ -418,7 +418,7 @@ function renderEEWVertical(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("v-map"), prefs, d.areas, epi, VF.w - 6, VF.mapH - 6, new Set());
   document.getElementById("v-headline").textContent =
-    d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "") + (d.awaitingFollowup ? "（続報未受信）" : "");
   const columns = layoutAreas(prefs, d.areas).lines;
   document.getElementById("v-areas").innerHTML =
     columns.map(line =>
@@ -435,7 +435,7 @@ function renderEEWVerticalUpdate(d) {
   const epi = (Number.isFinite(d.latitude) && Number.isFinite(d.longitude)) ? { lat: d.latitude, lon: d.longitude } : null;
   renderMap(document.getElementById("v-map"), prefs, d.areas, epi, VF.w - 6, VF.mapH - 6, added);
   document.getElementById("v-headline").textContent =
-    d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "";
+    (d.hypocenterName ? headlinePlace(d.hypocenterName) + "で地震" : "") + (d.awaitingFollowup ? "（続報未受信）" : "");
   const columns = layoutAreas(prefs, d.areas).lines;
   const bt = textBlink ? blinkTokens(prefs, d.areas, addedP, addedZ, true) : new Set();
   document.getElementById("v-areas").innerHTML =

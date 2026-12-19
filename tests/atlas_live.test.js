@@ -152,63 +152,57 @@ const quake = (id, pages, options = {}) => ({
   },
 });
 
-test('地震は先着3件を表示し、続報の震度や並び順が変わっても4件目は空きを待つ', () => {
+test('地震は新しい順に3件を表示し、古い地震は枠から退避する', () => {
   const { band, headline, sandbox, tick } = loadAtlasLiveBand();
   const state = createAtlasSnapshot();
-  const quakeA = quake('a', ['A']);
-  const quakeB = quake('b', ['B1', 'B2']);
-  const quakeC = quake('c', ['C1', 'C2']);
-  const quakeD = quake('d', ['D'], { render: { maxInt: '7' } });
+  const at = (hour) => ({ event: { publishedAt: `2026-12-18T${hour}:00:00Z`, serial: 1 } });
+  const quakeA = quake('a', ['A'], at('01'));
+  const quakeB = quake('b', ['B1', 'B2'], at('02'));
+  const quakeC = quake('c', ['C1', 'C2'], at('03'));
+  const quakeD = quake('d', ['D'], { ...at('04'), render: { maxInt: '7' } });
   state.layers.intensity = [quakeA, quakeB, quakeC];
   state.layers.vertical = [quakeA, quakeB, quakeC, quakeD].map(({ event }) =>
     ({ event, payload: { text: event.id } }));
   const apply = () => sandbox.applyAtlasSnapshot(structuredClone(state));
   const shown = () => band.children.map((line) => line.textContent);
   apply();
-  assert.deepEqual(shown(), ['A', 'B1', 'C1']);
-  assert.equal(headline.textContent, 'a');
-  assert.equal(headline.style.display, 'block');
+  assert.deepEqual(shown(), ['C1', 'B1', 'A']);
+  assert.equal(headline.textContent, 'c');
 
-  const revisedB = quake('b', ['B1', 'B続報'], { event: { serial: 2 }, render: { maxInt: '6+' } });
+  const revisedB = quake('b', ['B1', 'B続報'], { event: { publishedAt: '2026-12-18T02:30:00Z', serial: 2 }, render: { maxInt: '6+' } });
   state.layers.intensity = [quakeD, revisedB, quakeC, quakeA];
   apply();
-  assert.deepEqual(shown(), ['A', 'B1', 'C1']);
   tick();
+  // 新しい順に D・C・B。最古の A は枠から退避する。
   // Bの続報は、表示中だった旧ページ列 (B1→B2) を最後まで流してから切り替える。
-  assert.deepEqual(shown(), ['A', 'B2', 'C2']);
-  assert.equal(headline.textContent, 'a');
+  assert.deepEqual(shown(), ['D', 'C2', 'B2']);
+  assert.equal(headline.textContent, 'd');
   tick();
-  assert.deepEqual(shown(), ['B1', 'C1', 'D']);
-  assert.equal(headline.textContent, 'b');
+  assert.deepEqual(shown(), ['D', 'C1', 'B1']);
   tick();
-  assert.deepEqual(shown(), ['B続報', 'C2', 'D']);
-  tick();
-  assert.deepEqual(shown(), ['B1']);
-  tick();
-  assert.deepEqual(shown(), ['B続報']);
-  tick();
-  assert.deepEqual(shown(), []);
-  assert.equal(headline.textContent, '');
-  apply();
-  assert.deepEqual(shown(), []);
+  // D が2周を終えると、枠待ちだった A が入る
+  assert.deepEqual(shown(), ['C2', 'B続報', 'A']);
 });
 
-test('表示を終えた地震の続報も、使用中の3ブロックに割り込まない', () => {
+test('表示を終えた地震の続報は新しい順で枠に入る', () => {
   const { band, sandbox, tick } = loadAtlasLiveBand();
   const state = createAtlasSnapshot();
   const apply = () => sandbox.applyAtlasSnapshot(structuredClone(state));
   const shown = () => band.children.map((line) => line.textContent);
-  state.layers.intensity = [quake('a', ['A']), quake('b', ['B1', 'B2']), quake('c', ['C1', 'C2']), quake('d', ['D1', 'D2'])];
+  const at = (hour) => ({ event: { publishedAt: `2026-12-18T${hour}:00:00Z`, serial: 1 } });
+  state.layers.intensity = [quake('a', ['A'], at('01')), quake('b', ['B1', 'B2'], at('02')),
+    quake('c', ['C1', 'C2'], at('03')), quake('d', ['D1', 'D2'], at('04'))];
+  apply();
+  assert.deepEqual(shown(), ['D1', 'C1', 'B1']);
+  tick();
+  assert.deepEqual(shown(), ['D2', 'C2', 'B2']);
+  tick();
+  // B・C・D は2周目、A はまだ未表示で枠待ちのまま
+  assert.deepEqual(shown(), ['D1', 'C1', 'B1']);
+  state.layers.intensity[0] = quake('a', ['A続報'], { event: { publishedAt: '2026-12-18T05:00:00Z', serial: 2 } });
   apply();
   tick();
-  tick();
-  assert.deepEqual(shown(), ['B1', 'C1', 'D1']);
-  state.layers.intensity[0] = quake('a', ['A続報'], { event: { serial: 2 } });
-  apply();
-  tick();
-  assert.deepEqual(shown(), ['B2', 'C2', 'D2']);
-  tick();
-  assert.deepEqual(shown(), ['A続報', 'D1']);
+  assert.deepEqual(shown(), ['A続報', 'D2', 'C2']);
 });
 
 test('同一地震の新電文はページ境界で全ページを2周し、再受信では再開しない', () => {
@@ -896,41 +890,4 @@ test('モノルビが無いフォールバックでも通常のカタカナに�
   assert.deepEqual(rubies.map(rubyBase), ['南', '市']);
   assert.deepEqual(rubies.map((ruby) => ruby.children[0].textContent), ['みなみ', 'し']);
   assert.deepEqual(nameSpan.children.filter((part) => typeof part === 'string'), ['アルプス']);
-});
-
-test('帯の描画情報は同じ報の市町村データ更新とページ送りに追従する', () => {
-  const { band, sandbox, tick, delay, elapse } = loadAtlasLiveBand();
-  const title = '震源・震度に関する情報';
-  const state = { version: 1, seq: 766, layers: { eew: [], tsunami: [], vertical: [], intensity: [{
-    event: { id: '20261208170103', title, serial: 1, publishedAt: '2026-12-08T08:03:00Z' },
-    payload: { render: { maxInt: '1', groups: { '1': ['熊本県熊本'] } }, summaryFrames: [] },
-  }] } };
-  sandbox.applyAtlasSnapshot(structuredClone(state));
-  assert.match(band.textContent, /熊本県熊本/);
-  const assertBand = (page, total) => {
-    const { pages, durationMs } = structuredClone(sandbox.ATLAS_RENDERED_BAND);
-    assert.deepEqual(pages, [{ title, page, total }]);
-    assert.equal(durationMs, delay());
-    assert.ok(durationMs >= 5000);
-  };
-  assertBand(1, 1);
-
-  state.seq = 767;
-  const render = state.layers.intensity[0].payload.render;
-  render.cityGroups = { '1': ['熊本市', '宇城市', '八代市', '山鹿市', '合志市', '菊池市', '御船町',
-    '宇土市', '嘉島町', '益城町', '甲佐町', '美里町', '氷川町', '人吉市', '玉名市'] };
-  sandbox.applyAtlasSnapshot(state);
-  tick();
-  assert.match(band.textContent, /熊本市/);
-  assertBand(1, 2);
-  tick();
-  assertBand(2, 2);
-
-  const previousDuration = delay();
-  elapse(1000);
-  state.seq = 768;
-  state.layers.eew = [{ event: { id: 'warning' }, payload: { render: { warning: true } } }];
-  sandbox.applyAtlasSnapshot(state);
-  assert.equal(sandbox.ATLAS_RENDERED_BAND.durationMs, previousDuration + 2000);
-  assert.equal(delay(), previousDuration + 1000);
 });

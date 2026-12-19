@@ -84,13 +84,15 @@ const expectedRetention = (isUpdate) => playlistDurationMs(
   EEW_DURATIONS,
 ) + 10_000;
 
-test('警報級EEWはアナウンス終了+10秒まで保持され、その時刻でpruneされる', () => {
+test('警報級EEWはアナウンス終了+10秒まで保持され、最終報未受信なら続報未受信で残る', () => {
   const snapshot = applyAtlasBulletin(createAtlasSnapshot(), warningEew(), 1000);
   const retention = expectedRetention(false);
   assert.ok(retention > 30_000, `長いアナウンスは従来30秒より長く保持される (${retention}ms)`);
   assert.equal(snapshot.layers.eew[0].retentionMs, retention);
   assert.equal(pruneAtlasSnapshot(snapshot, 1000 + retention - 1).layers.eew.length, 1);
-  assert.equal(pruneAtlasSnapshot(snapshot, 1000 + retention).layers.eew.length, 0);
+  const awaiting = pruneAtlasSnapshot(snapshot, 1000 + retention);
+  assert.equal(awaiting.layers.eew.length, 1);
+  assert.equal(awaiting.layers.eew[0].payload.render.awaitingFollowup, true);
 });
 
 test('警報級EEWの続報は続報アナウンス（alert_update始まり）の総尺+10秒で保持される', () => {
@@ -99,7 +101,7 @@ test('警報級EEWの続報は続報アナウンス（alert_update始まり）�
   const retention = expectedRetention(true);
   assert.equal(snapshot.layers.eew[0].retentionMs, retention);
   assert.equal(pruneAtlasSnapshot(snapshot, 2000 + retention - 1).layers.eew.length, 1);
-  assert.equal(pruneAtlasSnapshot(snapshot, 2000 + retention).layers.eew.length, 0);
+  assert.equal(pruneAtlasSnapshot(snapshot, 2000 + retention).layers.eew.length, 1);
 });
 
 test('予報級EEW（音声なし）は従来どおり30秒でpruneされる', () => {

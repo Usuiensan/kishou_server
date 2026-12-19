@@ -208,6 +208,42 @@ def build_eew_audio_playlist(
     return queue
 
 
+# 最大震度段階の順序。通知済み最高段階を超えたときだけ更新音声を鳴らす。
+MAX_INT_RANK = {"4": 0, "5-": 1, "5+": 2, "6-": 3, "6+": 4, "7": 5}
+MAX_INT_PART = {"4": "max_int_4.mp3", "5-": "max_int_5minus.mp3", "5+": "max_int_5plus.mp3",
+                "6-": "max_int_6minus.mp3", "6+": "max_int_6plus.mp3", "7": "max_int_7.mp3"}
+
+
+def max_int_rank(max_int: object) -> int:
+    return MAX_INT_RANK.get(str(max_int or ""), -1)
+
+
+def build_eew_intensity_update_playlist(
+    max_int: object,
+    areas: list[str],
+    *,
+    audio_dir: Path = DEFAULT_AUDIO_DIR,
+) -> list[tuple[Path, int]]:
+    """最大震度が段階上昇したときの短い更新音声。
+
+    最大震度パーツ (phrases/max_int_*.mp3) があれば含める。無くても
+    続報+警戒+区域で上昇自体は伝える。
+    """
+    queue: list[tuple[Path, int]] = [(audio_dir / "phrases" / "alert_update.mp3", 120)]
+    part = MAX_INT_PART.get(str(max_int or ""))
+    if part:
+        part_path = audio_dir / "phrases" / part
+        if part_path.is_file():
+            queue.append((part_path, 150))
+    queue.append((audio_dir / "phrases" / "alert_warn.mp3", 120))
+    area_names = resolve_area_audio_names(areas)
+    for idx, area in enumerate(area_names):
+        area_path = audio_dir / "areas" / f"{area}.mp3"
+        if area_path.is_file():
+            queue.append((area_path, 250 if idx == len(area_names) - 1 else 280))
+    return queue
+
+
 class AudioClipCache:
     """MP3 ファイルをモノラル s16le PCM にデコードしてキャッシュする。"""
 
@@ -383,6 +419,9 @@ class EewAudioTracker:
         # ときだけ続報音声を鳴らす (2026-12-18 北海道東方沖で毎報
         # alert_update が再起動し無限に流れた)。
         self._warned_areas: set[str] = set()
+        # 通知済み最大震度の最高段階。下がっても下げない
+        # (2026-12-18 5弱→6弱の上昇が無音だった)。
+        self._notified_max_int_rank: int = -1
 
     def on_snapshot(self, snapshot: dict | None) -> None:
         if not isinstance(snapshot, dict):
@@ -394,10 +433,13 @@ class EewAudioTracker:
                 self._last_key = None
                 self._active_warning = False
                 self._warned_areas = set()
+                self._notified_max_int_rank = -1
                 self._feeder.stop()
             return
 
-        entry = entries[-1]
+        # layers は新しい順とは限らないため最新報を選ぶ
+        entry = max(entries, key=lambda e: ((e.get("event") or {}).get("publishedAt") or "",
+                                            (e.get("event") or {}).get("serial") or 0))
         event = entry.get("event") or {}
         payload = entry.get("payload") or {}
         render = payload.get("render") or {}
@@ -420,6 +462,7 @@ class EewAudioTracker:
                 self._last_key = key
                 self._active_warning = False
                 self._warned_areas = set()
+                self._notified_max_int_rank = -1
                 if was_warning:
                     cancel_path = self._audio_dir / "phrases" / "alert_cancel.mp3"
                     if cancel_path.is_file():
@@ -439,25 +482,35 @@ class EewAudioTracker:
 
         is_update = bool(self._last_event_id and event_id and event_id == self._last_event_id)
         areas = list(render.get("areas") or [])
-        if is_update and not (set(areas) - self._warned_areas):
-            # 警報対象が増えていない予報続報。既見集合は保持し
-            # (外れて戻った区域を続報にしない)、音声は鳴らさない。
+        rank = max_int_rank(render.get("maxInt"))
+        new_areas = bool(set(areas) - self._warned_areas)
+        intensity_rose = is_update and rank > self._notified_max_int_rank
+        if is_update and not new_areas and not intensity_rose:
+            # 警報対象も最大震度段階も増えていない続報。既見集合は
+            # 保持し (外れて戻った区域を続報にしない)、音声は鳴らさない。
             self._last_key = key
-            _audio_log(f"skip no_new_warning_areas event={event_id} serial={serial} areas={areas}")
+            _audio_log(f"skip no_new_warning_areas event={event_id} serial={serial} areas={areas} maxInt={render.get('maxInt')}")
             return
         if not is_update:
             self._warned_areas = set()
+            self._notified_max_int_rank = -1
         self._warned_areas |= set(areas)
+        self._notified_max_int_rank = max(self._notified_max_int_rank, rank)
         self._last_event_id = event_id or self._last_event_id
         self._last_key = key
         self._active_warning = True
 
         hypocenter_name = str(render.get("hypocenterName") or "")
-        playlist = build_eew_audio_playlist(
-            hypocenter_name,
-            areas,
-            is_update=is_update,
-            audio_dir=self._audio_dir,
-        )
-        _audio_log(f"play event={event_id} serial={serial} update={is_update} areas={areas} parts={len(playlist)}")
+        if intensity_rose and not new_areas:
+            playlist = build_eew_intensity_update_playlist(
+                render.get("maxInt"), areas, audio_dir=self._audio_dir)
+            _audio_log(f"play intensity_increase event={event_id} serial={serial} maxInt={render.get('maxInt')} areas={areas} parts={len(playlist)}")
+        else:
+            playlist = build_eew_audio_playlist(
+                hypocenter_name,
+                areas,
+                is_update=is_update,
+                audio_dir=self._audio_dir,
+            )
+            _audio_log(f"play event={event_id} serial={serial} update={is_update} areas={areas} maxInt={render.get('maxInt')} parts={len(playlist)}")
         self._feeder.play(playlist)

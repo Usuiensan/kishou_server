@@ -5,6 +5,7 @@ const path = require('node:path');
 const { chromium } = require('playwright-core');
 const { performance } = require('node:perf_hooks');
 const { summarizeCaptures } = require('./atlas_capture_metrics');
+const { proxyDisplayedEarthquake } = require('../lib/displayedEarthquakeProxy');
 
 const ROOT = path.resolve(__dirname, '..');
 const HTML = path.join(ROOT, 'telop', 'atlas-1080.html');
@@ -46,6 +47,10 @@ async function main() {
     if (pathname === '/favicon.ico') {
       response.writeHead(204);
       response.end();
+      return;
+    }
+    if (request.method === 'POST' && pathname === '/displayed-earthquakes') {
+      proxyDisplayedEarthquake(request, response);
       return;
     }
     if (pathname === '/atlas-state.json') {

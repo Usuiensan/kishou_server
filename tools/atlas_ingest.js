@@ -8,7 +8,6 @@ const { parseTsunami } = require('../lib/parsers/tsunami');
 const { mapP2PQuakeToEEW } = require('../lib/parsers/p2pquake');
 const { mapEewJson } = require('../lib/parsers/eewJson');
 const { mapWolfxEqEvent } = require('../lib/parsers/wolfxEq');
-const { mapWolfxTsunami } = require('../lib/parsers/wolfxTsunami');
 
 const SOURCE_NAMES = ['jma', 'p2p', 'axis', 'wolfx', 'projectbs'];
 const { createAtlasData, createAtlasSnapshot, applyAtlasBulletin, pruneAtlasSnapshot } = require('../lib/atlasData');
@@ -36,7 +35,7 @@ function validateIntensityBulletin(bulletin) {
   if (!bulletin || typeof bulletin !== 'object' || typeof bulletin.eventId !== 'string' ||
       !bulletin.eventId.trim() || Buffer.byteLength(bulletin.eventId, 'utf8') > 255 ||
       !['発表', '更新', '続報', '最終報', '取消'].includes(bulletin.infoType) ||
-      !['震度速報', '震源・震度情報', '長周期地震動に関する観測情報'].includes(bulletin.infoKind)) throw new TypeError('invalid test intensity bulletin');
+      !['震度速報', '震源・震度情報'].includes(bulletin.infoKind)) throw new TypeError('invalid test intensity bulletin');
   const intensity = bulletin.intensity;
   const validScale = (value) => value == null || value === '' || INTENSITY_SCALES.has(String(value));
   if (!intensity || typeof intensity !== 'object' || !Array.isArray(intensity.prefs) || intensity.prefs.length > 47) throw new TypeError('invalid test intensity data');
@@ -134,28 +133,6 @@ function ingestWolfxEq(snapshot, input, now = Date.now()) {
     .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])));
   const changed = semantic(next) !== semantic(snapshot);
   return { state: next, changed };
-}
-
-function ingestWolfxTsunami(snapshot, input, now = Date.now()) {
-  let bulletins;
-  try { bulletins = mapWolfxTsunami(input, now); }
-  catch (error) { return { state: snapshot, changed: false, rejected: error.message }; }
-  if (!bulletins.length) return { state: snapshot, changed: false, filtered: true };
-  // 鮮度はマッパー側の trusted / validUntil / status で担保する。警報の
-  // 継続時間に上限は無いため、ここで年齢では落とさない。
-  let state = snapshot;
-  let applied = 0;
-  const warnings = [];
-  for (const bulletin of bulletins) {
-    try {
-      state = applyAtlasBulletin(state, createAtlasData('tsunami', bulletin), now);
-      applied++;
-    } catch (error) { warnings.push(error.message); }
-  }
-  if (!applied) return { state: snapshot, changed: false, rejected: warnings.join('; ') || 'no bulletin applied' };
-  const semantic = (value) => JSON.stringify(Object.fromEntries(Object.entries(value.layers)
-    .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])));
-  return { state, changed: semantic(state) !== semantic(snapshot), ...(warnings.length ? { warnings } : {}) };
 }
 
 function ingestTestEvents(snapshot, input, now = Date.now()) {
@@ -272,7 +249,8 @@ function start({ statePath = path.resolve('runtime/atlas-state.json'), host = '1
   let seq = Number.isInteger(state.seq) ? state.seq : readLastSeq(changesPath);
   state = { ...state, seq };
   const semantic = (value) => JSON.stringify({ layers: Object.fromEntries(Object.entries(value.layers || {})
-    .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])), notices: value.notices, display: value.display });
+    .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])), notices: value.notices, display: value.display,
+    displayedEarthquakes: value.displayedEarthquakes || {} });
   let previousSemantic = semantic(state);
   let previousState = state;
   const rowKey = (row) => [row.kind, row.event?.id, row.event?.serial, row.event?.publishedAt, row.action].join('|');
@@ -389,6 +367,27 @@ function start({ statePath = path.resolve('runtime/atlas-state.json'), host = '1
       }
       return;
     }
+    if (request.method === 'POST' && request.url === '/displayed-earthquakes') {
+      // 表示側が2周表示し終えた地震を snapshot へ永続化する。
+      // 再起動後に同じ revision を再表示しないため (2026-12-18)。
+      try {
+        const input = JSON.parse(await readBody(request));
+        if (typeof input?.eventId !== 'string' || !input.eventId.trim()
+          || Buffer.byteLength(input.eventId, 'utf8') > 255
+          || typeof input.revision !== 'string' || !input.revision
+          || Buffer.byteLength(input.revision, 'utf8') > 65536) throw new TypeError('eventId and revision are invalid');
+        state = { ...state, updatedAt: currentTime(),
+          displayedEarthquakes: { ...(state.displayedEarthquakes || {}),
+            [input.eventId]: { revision: input.revision, shownAt: currentTime() } } };
+        commit(state, 'displayed-earthquake');
+        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify({ accepted: true }));
+      } catch (error) {
+        response.writeHead(error.statusCode || 422, { 'content-type': 'application/json; charset=utf-8' });
+        response.end(JSON.stringify({ accepted: false, error: error.message }));
+      }
+      return;
+    }
     if (testApi && request.method === 'POST' && request.url === '/test/events') {
       try {
         const body = await readBody(request);
@@ -467,30 +466,6 @@ function start({ statePath = path.resolve('runtime/atlas-state.json'), host = '1
           commit(state, 'wolfx-eq');
           lastInputAt = new Date(currentTime()).toISOString();
           lastError = null;
-        }
-        response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
-        response.end(JSON.stringify({ ok: true, filtered: !!result.filtered, changed: !!result.changed }));
-      } catch (error) {
-        lastError = error.message;
-        response.writeHead(error instanceof SyntaxError ? 400 : (error.statusCode || 422), { 'content-type': 'application/json; charset=utf-8' });
-        response.end(JSON.stringify({ ok: false, error: error.message }));
-      }
-      return;
-    }
-    if (request.method === 'POST' && request.url === '/wolfx-tsunami') {
-      try {
-        const result = ingestWolfxTsunami(state, JSON.parse(await readBody(request)), currentTime());
-        if (result.rejected) {
-          response.writeHead(422, { 'content-type': 'application/json; charset=utf-8' });
-          response.end(JSON.stringify({ ok: false, error: result.rejected }));
-          return;
-        }
-        if (!result.filtered) {
-          state = result.state;
-          commit(state, 'wolfx-tsunami');
-          lastInputAt = new Date(currentTime()).toISOString();
-          lastError = null;
-          if (result.warnings) logger.error(`wolfx-tsunami partial apply: ${result.warnings.join('; ')}`);
         }
         response.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
         response.end(JSON.stringify({ ok: true, filtered: !!result.filtered, changed: !!result.changed }));
@@ -619,4 +594,4 @@ if (require.main === module) {
   process.once('SIGTERM', stop);
 }
 
-module.exports = { ingestXml, ingestP2P, ingestEewJson, ingestWolfxEq, ingestWolfxTsunami, ingestTestEvents, start, writeSnapshot, SOURCE_NAMES, isStaleEew, parseBulletinTime, WOLFX_EQ_MAX_AGE_MS };
+module.exports = { ingestXml, ingestP2P, ingestEewJson, ingestWolfxEq, ingestTestEvents, start, writeSnapshot, SOURCE_NAMES, isStaleEew, parseBulletinTime, WOLFX_EQ_MAX_AGE_MS };
