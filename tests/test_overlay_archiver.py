@@ -239,6 +239,17 @@ class OverlayArchiverWebhookCriteriaTest(unittest.TestCase):
         queued2, _ = self.run_record(record2)
         self.assertIn("震源・震度に関する情報 最大震度4", queued2[0][2])
 
+    def test_caption_for_content_update_names_the_telegram(self):
+        # 同一電文の内容更新 (added/removed 空・updated あり) は
+        # 見出しなしの「（更新）」にしない (2026-12-27)。
+        record = self.base([])
+        record["updated"] = [{"kind": "intensity", "maxInt": 1,
+                              "title": "震源・震度に関する情報"}]
+        queued, manifest = self.run_record(record)
+        self.assertEqual(len(queued), 1)
+        self.assertIn("震源・震度に関する情報（更新） 最大震度1", queued[0][2])
+        self.assertEqual(manifest[0]["updated"][0]["kind"], "intensity")
+
     def test_webhook_queue_is_fifo(self):
         archiver = self.archiver
         archiver._send_queue.clear()

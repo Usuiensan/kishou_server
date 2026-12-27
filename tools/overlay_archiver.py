@@ -194,22 +194,29 @@ def transparent_copy(source, target):
 
 
 def caption_summary(record, page=1, total=1, band=None):
-    if not record.get("added") and not record.get("removed"):
+    # 同一電文の内容更新は updated に入る。見出しなしの「（更新）」だけに
+    # せず、何の更新か分かる形にする (2026-12-27)。added/removed/updated
+    # のどれも無い変化 (表示設定等) だけが素の「（更新）」になる。
+    updated_only = not record.get("added") and bool(record.get("updated"))
+    if not record.get("added") and not record.get("removed") and not updated_only:
         pages = " / ".join(
             f"{item['title']} {item['page']}/{item['total']}"
             for item in (band or {}).get("pages", [])
         )
         return f"（更新） {pages}".rstrip()
-    item = (record.get("added") or [None])[0]
+    item = ((record.get("added") or record.get("updated")) or [None])[0]
     fraction = f" {page}/{total}" if total > 1 else ""
+    mark = "（更新）" if updated_only else ""
     if item:
         # 見出しは電文の正式名称（title）を使う。「震度情報」等にまとめない。
         title = item.get("title") or ""
         if item.get("kind") == "eew":
             label = "最終報" if item.get("isFinal") else f"第{item.get('serial')}報"
-            return f"{title or '緊急地震速報'} {label}{fraction} {item.get('hypocenterName')} M{item.get('magnitude')} 深さ{item.get('depthKm')}km"
-        if item.get("kind") == "intensity": return f"{title or '震源・震度に関する情報'}{fraction} 最大震度{item.get('maxInt')}"
-        if item.get("kind") == "tsunami": return f"{title or '津波情報'}{fraction}"
+            return f"{title or '緊急地震速報'} {label}{mark}{fraction} {item.get('hypocenterName')} M{item.get('magnitude')} 深さ{item.get('depthKm')}km"
+        if item.get("kind") == "intensity": return f"{title or '震源・震度に関する情報'}{mark}{fraction} 最大震度{item.get('maxInt')}"
+        if item.get("kind") == "tsunami": return f"{title or '津波情報'}{mark}{fraction}"
+        if item.get("kind") == "notice": return f"{item.get('notice') or 'お知らせ'}{mark}{fraction}"
+        if item.get("kind") == "vertical": return f"{item.get('text') or title or '地震情報'}{mark}{fraction}"
     removed = (record.get("removed") or [None])[0]
     return f"消去 {removed.get('kind')}" if removed else ""
 
@@ -304,7 +311,8 @@ def archive_record(record, baseline=False, page=1):
     manifest = os.path.join(ARCHIVE_DIR, f"manifest-{day}.jsonl")
     with open(manifest, "a", encoding="utf-8") as f:
         json.dump({"ts": record["ts"], "file": frame_rel, "seq": seq, "trigger": record.get("trigger"),
-                   "added": record.get("added", []), "removed": record.get("removed", []), "active": record.get("active", {}),
+                   "added": record.get("added", []), "removed": record.get("removed", []),
+                   "updated": record.get("updated", []), "active": record.get("active", {}),
                    "baseline": baseline, "transparent": transparent, "posted": posted, "posted_file": posted_rel,
                    "page": page, "band": band}, f, ensure_ascii=False)
         f.write("\n")

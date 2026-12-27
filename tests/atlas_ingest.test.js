@@ -312,6 +312,43 @@ test('EEW JSONの続報ごとに状態連番と変更ログを進める', async 
   } finally { service.close(); fs.rmSync(folder, { recursive: true, force: true }); }
 });
 
+test('表示済み記録だけの更新は状態連番を進めず、記録自体は永続化する', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-displayed-only-'));
+  const statePath = path.join(folder, 'state.json');
+  const service = start({ statePath, port: 0, logger: { log() {}, error() {} } });
+  await once(service.server, 'listening');
+  try {
+    const base = `http://127.0.0.1:${service.server.address().port}`;
+    const response = await fetch(`${base}/displayed-earthquakes`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ eventId: 'shown-event', revision: 'rev-1' }) });
+    assert.equal(response.status, 200);
+    assert.equal((await (await fetch(`${base}/health`)).json()).seq, 0);
+    assert.equal(fs.existsSync(path.join(folder, 'state-changes.jsonl')), false);
+    assert.equal(JSON.parse(fs.readFileSync(statePath, 'utf8')).displayedEarthquakes['shown-event'].revision, 'rev-1');
+  } finally { service.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
+test('同一報の内容更新はupdatedとして変更ログに残る', async () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-updated-log-'));
+  const statePath = path.join(folder, 'state.json');
+  const service = start({ statePath, port: 0, logger: { log() {}, error() {} } });
+  await once(service.server, 'listening');
+  try {
+    const base = `http://127.0.0.1:${service.server.address().port}`;
+    const post = (magnitude) => fetch(`${base}/eew`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: 'axis', data: {
+      EventID: 'updated-event', Serial: 1, ReportDateTime: '2026/11/16 00:00:00', OriginDateTime: '2026/11/16 00:00:00',
+      Title: '緊急地震速報', Hypocenter: { Name: '試験震源', Coordinate: [140, 35], Depth: '10km' }, Magnitude: magnitude, Intensity: 40,
+      Forecast: [{ Name: '茨城県北部', Intensity: { From: 40, To: 40 } }], Flag: {},
+    } }) });
+    await post('5.0'); await post('5.5');
+    const records = fs.readFileSync(path.join(folder, 'state-changes.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+    assert.equal(records.length, 2);
+    assert.deepEqual(records[1].added, []);
+    assert.deepEqual(records[1].removed, []);
+    assert.equal(records[1].updated[0].eventId, 'updated-event');
+    assert.equal(records[1].updated[0].magnitude, 5.5);
+  } finally { service.close(); fs.rmSync(folder, { recursive: true, force: true }); }
+});
+
 test('source-healthだけの更新は状態連番を進めない', async () => {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'atlas-health-only-'));
   const statePath = path.join(folder, 'state.json');

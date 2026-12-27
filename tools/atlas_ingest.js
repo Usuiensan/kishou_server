@@ -248,9 +248,12 @@ function start({ statePath = path.resolve('runtime/atlas-state.json'), host = '1
   };
   let seq = Number.isInteger(state.seq) ? state.seq : readLastSeq(changesPath);
   state = { ...state, seq };
+  // displayedEarthquakes は表示済みの内部記録で、表示内容の変化ではない。
+  // semantic に含めると記録のたびに連番が進み、同じ画面が「アトラス変化
+  // （更新）」として再投稿される (2026-12-27)。snapshot への永続化は
+  // commit の writeSnapshot で従来どおり行う。
   const semantic = (value) => JSON.stringify({ layers: Object.fromEntries(Object.entries(value.layers || {})
-    .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])), notices: value.notices, display: value.display,
-    displayedEarthquakes: value.displayedEarthquakes || {} });
+    .map(([kind, rows]) => [kind, rows.map((row) => ({ ...row, receivedAt: undefined }))])), notices: value.notices, display: value.display });
   let previousSemantic = semantic(state);
   let previousState = state;
   const rowKey = (row) => [row.kind, row.event?.id, row.event?.serial, row.event?.publishedAt, row.action].join('|');
@@ -278,16 +281,27 @@ function start({ statePath = path.resolve('runtime/atlas-state.json'), host = '1
       const newKeys = new Set(newRows.map(rowKey));
       const added = newRows.filter((row) => !oldKeys.has(rowKey(row))).map(rowSummary);
       const removed = oldRows.filter((row) => !newKeys.has(rowKey(row))).map(rowSummary);
+      // 同一電文 (rowKey 同一) の内容だけが変わった更新。wolfx 先行後に
+      // JMA 本体で地名が細かくなる等で起き、added/removed が空になる。
+      // 何が更新されたか分かるよう updated として記録する (2026-12-27)。
+      const contentOf = (row) => JSON.stringify({ ...row, receivedAt: undefined });
+      const oldByKey = new Map(oldRows.map((row) => [rowKey(row), row]));
+      const updated = newRows.filter((row) => oldByKey.has(rowKey(row))
+        && contentOf(oldByKey.get(rowKey(row))) !== contentOf(row)).map(rowSummary);
       const oldNotices = new Set((previousState.notices || []).map(noticeKey));
       const newNotices = new Set((next.notices || []).map(noticeKey));
-      for (const notice of next.notices || []) if (!oldNotices.has(noticeKey(notice))) added.push({ kind: 'notice', eventId: notice.event?.id, notice: notice.payload?.notice });
+      const oldNoticeByKey = new Map((previousState.notices || []).map((notice) => [noticeKey(notice), notice]));
+      for (const notice of next.notices || []) {
+        if (!oldNotices.has(noticeKey(notice))) added.push({ kind: 'notice', eventId: notice.event?.id, notice: notice.payload?.notice });
+        else if (contentOf(oldNoticeByKey.get(noticeKey(notice))) !== contentOf(notice)) updated.push({ kind: 'notice', eventId: notice.event?.id, notice: notice.payload?.notice });
+      }
       for (const notice of previousState.notices || []) if (!newNotices.has(noticeKey(notice))) removed.push({ kind: 'notice', eventId: notice.event?.id, notice: notice.payload?.notice });
       seq += 1;
       next = { ...next, seq };
       try {
         fs.mkdirSync(path.dirname(changesPath), { recursive: true });
         fs.appendFileSync(changesPath, `${JSON.stringify({ seq, ts: new Date().toISOString(), updatedAt: next.updatedAt, trigger,
-          added, removed, active: Object.fromEntries([...Object.entries(next.layers), ['notices', next.notices || []]].map(([kind, rows]) => [kind, rows.length])) })}\n`);
+          added, removed, updated, active: Object.fromEntries([...Object.entries(next.layers), ['notices', next.notices || []]].map(([kind, rows]) => [kind, rows.length])) })}\n`);
       } catch (error) { logger.error(`failed to append state change: ${error.message}`); }
       previousSemantic = nextSemantic;
     }
