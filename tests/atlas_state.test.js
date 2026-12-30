@@ -261,3 +261,55 @@ test('長周期と通常震度情報が互いの表示を消さない', () => {
   assert.equal(s.layers.intensity[0].payload.summaryFrames.length, 1);
   assert.equal(s.layers.intensity[0].payload.longPeriodFrames[0].level, '4');
 });
+
+test('長周期情報が市町村震度と津波文言を消さない', () => {
+  // 2026-12-30 青森県津軽北部 M4.9: VXSE53 で市町村震度と
+  // 「津波の心配はありません」が出た後、VXSE62 (震度は最大区域のみ・
+  // 津波文言なし) が同イベントを置換して両方を消した。
+  const detail = { version: 1, kind: 'intensity', action: 'upsert',
+    event: { id: 'eq-city', publishedAt: '2026-12-30T11:17:00+09:00', serial: 1, infoType: '発表', infoKind: '地震情報' },
+    payload: {
+      lines: ['震源・震度に関する情報', 'この地震による津波の心配はありません', '<b>震度４</b> 青森市'],
+      summaryFrames: [{ lines: ['午前11時14分ごろ東北地方で震度4', '津波の心配はありません'] }],
+      longPeriodFrames: [],
+      render: { maxInt: 4, groups: { 4: ['青森県津軽北部', '青森県津軽南部'], 3: ['青森県三八上北'] },
+        cityGroups: { 4: ['青森市', '藤崎町'], 3: ['板柳町'] },
+        prefs: [{ name: '青森県', maxInt: 4, areas: [] }],
+        cityReadings: { '青森市': 'あおもりし' }, cityMonoReadings: {} },
+    } };
+  const longPeriod = { version: 1, kind: 'intensity', action: 'upsert',
+    event: { id: 'eq-city', publishedAt: '2026-12-30T11:22:00+09:00', serial: 1, infoType: '発表', infoKind: '長周期地震動に関する観測情報' },
+    payload: {
+      lines: ['長周期地震動に関する観測情報', '【長周期地震動　階級１】青森県津軽北部'],
+      summaryFrames: [{ lines: ['午前11時14分ごろ東北地方で震度4', '津波に関する情報は確認中'] }],
+      longPeriodFrames: [{ type: 'class', level: '1', names: ['青森市'] }],
+      render: { maxInt: 4, groups: { 4: ['青森県津軽北部'] }, cityGroups: {},
+        prefs: [{ name: '青森県', maxInt: 4, areas: [] }], cityReadings: {}, cityMonoReadings: {} },
+    } };
+  let s = applyAtlasBulletin(createAtlasSnapshot(), detail, 1000);
+  s = applyAtlasBulletin(s, longPeriod, 2000);
+  const payload = s.layers.intensity[0].payload;
+  assert.deepEqual(payload.render.cityGroups, { 4: ['青森市', '藤崎町'], 3: ['板柳町'] });
+  assert.deepEqual(payload.render.groups, { 4: ['青森県津軽北部', '青森県津軽南部'], 3: ['青森県三八上北'] });
+  assert.equal(payload.summaryFrames[0].lines[1], '津波の心配はありません');
+  assert.equal(payload.longPeriodFrames[0].level, '1');
+  assert.ok(payload.lines.some((line) => line.includes('青森市')));
+  assert.ok(payload.lines.some((line) => line.includes('長周期地震動　階級１')));
+
+  // 同一報の別ソース (発表時刻・報数同一) が市町村を持たない場合も、
+  // 既に得た市町村震度を地域名へ差し戻さない。
+  const poorerSameReport = { ...detail,
+    event: { ...detail.event, infoKind: '震源・震度情報' },
+    payload: { ...detail.payload, render: { ...detail.payload.render, cityGroups: {}, cityReadings: {} } } };
+  s = applyAtlasBulletin(createAtlasSnapshot(), detail, 1000);
+  s = applyAtlasBulletin(s, poorerSameReport, 2000);
+  assert.deepEqual(s.layers.intensity[0].payload.render.cityGroups, { 4: ['青森市', '藤崎町'], 3: ['板柳町'] });
+
+  // ただし震源・震度情報の続報 (報数増) は正本として置換する。
+  // 訂正で消えた市町村を古い材料から復活させない。
+  const correction = { ...detail,
+    event: { ...detail.event, publishedAt: '2026-12-30T11:30:00+09:00', serial: 2 },
+    payload: { ...detail.payload, render: { ...detail.payload.render, cityGroups: { 4: ['青森市'] } } } };
+  s = applyAtlasBulletin(s, correction, 3000);
+  assert.deepEqual(s.layers.intensity[0].payload.render.cityGroups, { 4: ['青森市'] });
+});

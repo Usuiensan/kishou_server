@@ -64,6 +64,10 @@ test('Wolfx VXSE52の震源要素を震度速報へ先行付与する', () => {
   const state = ingestWolfxEq(createAtlasSnapshot(), event51, Date.parse('2026-11-20T21:48:00+09:00')).state;
   assert.ok(state.layers.intensity[0].payload.lines.some((line) => line.startsWith('震源は熊本県天草・芦北地方')));
   assert.equal(state.layers.intensity[0].payload.summaryFrames.length, 2);
+  // 後着の JMA 震度速報 (震源要素なし) で震源フレームを消さない
+  const afterJma51 = ingestXml(state, xml, Date.parse('2026-11-20T21:48:30+09:00')).state;
+  assert.equal(afterJma51.layers.intensity[0].payload.summaryFrames.length, 2);
+  assert.ok(afterJma51.layers.intensity[0].payload.lines.some((line) => line.startsWith('震源は熊本県天草・芦北地方')));
   // 52 が取消なら付与しない
   const cancelled52 = { ...event51, reports: event51.reports.map((r) => r.product === 'VXSE52' ? { ...r, status: 'cancelled' } : r) };
   assert.equal(mapWolfxEqEvent(cancelled52).earthquake, undefined);
@@ -91,6 +95,21 @@ test('Wolfx VXSE53を震源要素つきの震源・震度に関する情報へ�
     2: ['熊本県熊本', '熊本県球磨', '鹿児島県薩摩'],
     1: ['長崎県島原半島', '宮崎県北部平野部', '宮崎県南部平野部'],
   });
+  // VXSE53 の observation.cities は市町村別震度。捨てると後着の Wolfx 報が
+  // JMA 本体の市町村震度を地域名表示へ差し戻してしまう (2026-12-30)。
+  assert.deepEqual(bulletin.intensity.cityGroups, {
+    4: ['芦北町'],
+    3: ['津奈木町'],
+    2: ['水俣市', '上天草市', '八代市', '球磨村', '長島町'],
+    1: ['天草市', '宇城市', '熊本美里町', '人吉市', '多良木町', '山江村', 'あさぎり町', '鹿児島出水市', '伊佐市', '雲仙市', '南島原市', '西都市', '宮崎市'],
+  });
+  assert.deepEqual(bulletin.intensity.prefs[0].areas[0].cities[0], {
+    name: '芦北町', code: 4348200, maxInt: 4,
+    stations: [
+      { name: '芦北町芦北', code: 4348201, int: 4 },
+      { name: '芦北町田浦町＊', code: 4348220, int: 2 },
+    ],
+  });
 });
 
 test('Wolfx VXSE53の座標は深さをメートル換算で末尾へ埋め込む', () => {
@@ -107,17 +126,22 @@ test('Wolfx VXSE53が壊れている場合はVXSE51へフォールバックす�
   assert.equal(bulletin.reportDateTime, '2026-11-20T21:47:00+09:00');
 });
 
-test('JMAとWolfxの震源・震度に関する情報は意味内容が一致する', () => {
-  const semantic = (snapshot) => JSON.stringify({
-    layers: Object.fromEntries(Object.entries(snapshot.layers).map(([kind, rows]) => [kind, rows.map((row) => ({
-      ...row, receivedAt: undefined, event: { ...row.event, infoKind: undefined },
-    }))])),
-  });
+test('JMAとWolfxの震源・震度に関する情報は1件へ収束し市町村震度を失わない', () => {
+  // この JMA フィクスチャは City 要素を持たない地域名だけの電文。
+  // Wolfx 側は observation.cities に市町村震度を持つため意味内容は
+  // 一致せず、Wolfx の方が詳しい。どちらの順で届いても1件に収束し、
+  // 市町村震度が残ることが要件 (2026-12-30)。
   const jma = ingestXml(createAtlasSnapshot(), xml53, Date.parse('2026-11-20T21:52:00+09:00')).state;
   const wolfx = ingestWolfxEq(createAtlasSnapshot(), event, Date.parse('2026-11-20T21:52:00+09:00')).state;
   assert.equal(jma.layers.intensity[0].event.title, '震源・震度に関する情報');
   assert.equal(wolfx.layers.intensity[0].event.title, '震源・震度に関する情報');
-  assert.equal(semantic(jma), semantic(wolfx));
+  assert.deepEqual(wolfx.layers.intensity[0].payload.render.cityGroups[4], ['芦北町']);
+  const jmaThenWolfx = ingestWolfxEq(jma, event, Date.parse('2026-11-20T21:53:00+09:00')).state;
+  assert.equal(jmaThenWolfx.layers.intensity.length, 1);
+  assert.deepEqual(jmaThenWolfx.layers.intensity[0].payload.render.cityGroups[4], ['芦北町']);
+  const wolfxThenJma = ingestXml(wolfx, xml53, Date.parse('2026-11-20T21:53:00+09:00')).state;
+  assert.equal(wolfxThenJma.layers.intensity.length, 1);
+  assert.deepEqual(wolfxThenJma.layers.intensity[0].payload.render.cityGroups[4], ['芦北町']);
 });
 
 test('Wolfx VXSE62単独を長周期地震動に関する観測情報へ変換する', () => {
